@@ -194,6 +194,21 @@ async def successful_payment_handler(update: Update, context: ContextTypes.DEFAU
                 t.DONATE_THANKS.format(hero_name=hero_name), parse_mode="Markdown")
             await update.message.reply_text(
                 t.PERSONAL_PREMIUM_ACTIVATED, parse_mode="Markdown")
+            # Автовыдача карточки "premium" если она есть в каталоге
+            try:
+                from bot.services.title_service import grant_card, get_card_info
+                card_info = get_card_info(db, "premium")
+                if card_info:
+                    result = grant_card(db, user.id, "premium")
+                    if result:
+                        await context.bot.send_photo(
+                            chat_id=update.effective_user.id,
+                            photo=card_info.image_file_id,
+                            caption=f"🎴 *Карточка «{card_info.name}» добавлена в твою коллекцию!*\n\nВыбери её активной: /my_cards",
+                            parse_mode="Markdown",
+                        )
+            except Exception:
+                pass
 
         elif payload == "guild_premium":
             guild = guild_service.get_guild_by_id(db, user.active_guild_id)

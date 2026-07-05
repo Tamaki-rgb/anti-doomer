@@ -1,7 +1,7 @@
 """
 Админ-панель Anti-Doomer.
-Доступна только пользователю с ADMIN_USER_ID из .env
-Поиск пользователей по Telegram ID.
+Доступна только пользователю с ADMIN_USER_ID.
+Все команды принимают Telegram user_id вместо имени героя.
 """
 import os
 from telegram import Update
@@ -22,118 +22,91 @@ def is_admin(user_id: int) -> bool:
     return user_id == ADMIN_USER_ID
 
 
-def admin_only(func):
-    async def wrapper(update: Update, context: ContextTypes.DEFAULT_TYPE):
-        if not is_admin(update.effective_user.id):
-            return
-        return await func(update, context)
-    return wrapper
+def _get_user_by_tg_id(db, tg_id: int):
+    from db.models.user import User
+    return db.query(User).filter(User.telegram_user_id == tg_id).first()
 
 
-# ── /myid — узнать свой Telegram ID ─────────────────────────
+# ── /myid — любой пользователь узнаёт свой ID ───────────────
 
 async def my_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Любой пользователь может узнать свой Telegram ID."""
-    user_id = update.effective_user.id
+    tg_id = update.effective_user.id
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, tg_id)
+        hero = f" (*{user.hero_name}*)" if user else ""
+    finally:
+        db.close()
+
     await update.message.reply_text(
-        f"🆔 *Твой Telegram ID:*\n\n`{user_id}`\n\n"
-        f"Отправь это число администратору для получения наград.",
+        f"🪪 *Твой Telegram ID:*\n\n`{tg_id}`{hero}\n\n"
+        f"Скопируй и передай администратору если нужно.",
         parse_mode="Markdown",
     )
 
 
 # ── /admin — главная панель ──────────────────────────────────
 
-@admin_only
 async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
+
     db = get_session()
     try:
         from db.models.user import User
         from db.models.guild import Guild
-        user_count     = db.query(User).count()
-        guild_count    = db.query(Guild).count()
-        premium_users  = db.query(User).filter(User.is_premium == True).count()
+        users         = db.query(User).count()
+        guilds        = db.query(Guild).count()
+        premium_users = db.query(User).filter(User.is_premium == True).count()
         premium_guilds = db.query(Guild).filter(Guild.is_premium == True).count()
     finally:
         db.close()
 
-    text = (
+    await update.message.reply_text(
         f"🛡 *Панель управления Anti-Doomer*\n\n"
-        f"👥 Пользователей: *{user_count}*\n"
-        f"🏰 Гильдий: *{guild_count}*\n"
+        f"👥 Пользователей: *{users}*\n"
+        f"🏰 Гильдий: *{guilds}*\n"
         f"👑 Premium-пользователей: *{premium_users}*\n"
         f"🏰 Premium-гильдий: *{premium_guilds}*\n\n"
-        f"*Все команды используют Telegram ID пользователя.*\n"
-        f"Пользователь узнаёт свой ID командой /myid\n\n"
-        f"*Команды:*\n"
-        f"`/grant_premium TG_ID` — выдать личный Premium\n"
-        f"`/revoke_premium TG_ID` — забрать Premium\n"
-        f"`/grant_guild_premium CHAT_ID дней` — выдать гильдейский Premium\n"
-        f"`/grant_title TG_ID code` — выдать титул\n"
-        f"`/grant_card TG_ID code` — выдать карточку\n"
-        f"`/add_title code Название Описание` — добавить титул\n"
-        f"`/add_card code Название` — добавить карточку (потом пришли фото)\n"
-        f"`/list_titles` — список титулов\n"
-        f"`/list_cards` — список карточек\n"
-        f"`/whois TG_ID` — найти пользователя по ID\n"
-        f"`/bot_stats` — статистика\n"
+        f"*Все команды принимают Telegram ID пользователя.*\n"
+        f"_Пользователь узнаёт свой ID командой /myid_\n\n"
+        f"*Premium:*\n"
+        f"`/grant_premium 123456789` — выдать личный Premium\n"
+        f"`/revoke_premium 123456789` — забрать Premium\n"
+        f"`/grant_guild_premium -100123 30` — гильдейский Premium\n\n"
+        f"*Титулы:*\n"
+        f"`/add_title code Название Описание` — добавить в каталог\n"
+        f"`/list_titles` — все титулы\n"
+        f"`/grant_title 123456789 code` — выдать игроку\n\n"
+        f"*Карточки:*\n"
+        f"`/add_card code Название` — добавить (потом пришли фото)\n"
+        f"`/list_cards` — все карточки\n"
+        f"`/grant_card 123456789 code` — выдать игроку\n\n"
+        f"*Статистика:*\n"
+        f"`/bot_stats` — общая статистика",
+        parse_mode="Markdown",
     )
-    await update.message.reply_text(text, parse_mode="Markdown")
-
-
-# ── /whois — найти пользователя по Telegram ID ───────────────
-
-@admin_only
-async def whois(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not context.args or not context.args[0].isdigit():
-        await update.message.reply_text(
-            "Использование: `/whois TG_ID`", parse_mode="Markdown")
-        return
-
-    tg_id = int(context.args[0])
-    db = get_session()
-    try:
-        from db.models.user import User
-        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
-        if not user:
-            await update.message.reply_text(f"❌ Пользователь с ID `{tg_id}` не найден.",
-                                            parse_mode="Markdown")
-            return
-        premium_str = "👑 Да" if user.is_premium else "Нет"
-        guild_name  = user.active_guild.title if user.active_guild else "—"
-        text = (
-            f"👤 *Пользователь найден:*\n\n"
-            f"🗡 Герой: *{user.hero_name}*\n"
-            f"🆔 TG ID: `{user.telegram_user_id}`\n"
-            f"🏰 Гильдия: {guild_name}\n"
-            f"📊 Репутация: {user.reputation}\n"
-            f"✅ Квестов: {user.quests_done}\n"
-            f"👑 Premium: {premium_str}\n"
-        )
-    finally:
-        db.close()
-
-    await update.message.reply_text(text, parse_mode="Markdown")
 
 
 # ── Premium ──────────────────────────────────────────────────
 
-@admin_only
 async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     if not context.args or not context.args[0].isdigit():
         await update.message.reply_text(
-            "Использование: `/grant_premium TG_ID`\n\n"
-            "Пользователь узнаёт свой ID командой /myid",
+            "Использование: `/grant_premium Telegram_ID`\n\n"
+            "Пользователь узнаёт свой ID через /myid",
             parse_mode="Markdown")
         return
 
     tg_id = int(context.args[0])
     db = get_session()
     try:
-        from db.models.user import User
-        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        user = _get_user_by_tg_id(db, tg_id)
         if not user:
-            await update.message.reply_text(f"❌ Пользователь `{tg_id}` не найден.",
+            await update.message.reply_text(f"❌ Пользователь с ID `{tg_id}` не найден.",
                                             parse_mode="Markdown")
             return
         user.is_premium = True
@@ -161,18 +134,19 @@ async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         pass
 
 
-@admin_only
 async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     if not context.args or not context.args[0].isdigit():
         await update.message.reply_text(
-            "Использование: `/revoke_premium TG_ID`", parse_mode="Markdown")
+            "Использование: `/revoke_premium Telegram_ID`",
+            parse_mode="Markdown")
         return
 
     tg_id = int(context.args[0])
     db = get_session()
     try:
-        from db.models.user import User
-        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        user = _get_user_by_tg_id(db, tg_id)
         if not user:
             await update.message.reply_text(f"❌ Пользователь `{tg_id}` не найден.",
                                             parse_mode="Markdown")
@@ -188,14 +162,16 @@ async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         parse_mode="Markdown")
 
 
-@admin_only
 async def grant_guild_premium_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not context.args:
+    if not is_admin(update.effective_user.id):
+        return
+    if not context.args or not context.args[0].lstrip("-").isdigit():
         await update.message.reply_text(
-            "Использование: `/grant_guild_premium CHAT_ID дней`\n"
+            "Использование: `/grant_guild_premium chat_id дней`\n"
             "Например: `/grant_guild_premium -1001234567890 30`",
             parse_mode="Markdown")
         return
+
     try:
         chat_id = int(context.args[0])
         days    = int(context.args[1]) if len(context.args) > 1 else 30
@@ -222,12 +198,13 @@ async def grant_guild_premium_cmd(update: Update, context: ContextTypes.DEFAULT_
 
 # ── Титулы ───────────────────────────────────────────────────
 
-@admin_only
 async def grant_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     if len(context.args) < 2 or not context.args[0].isdigit():
         await update.message.reply_text(
-            "Использование: `/grant_title TG_ID code_титула`\n\n"
-            "Например: `/grant_title 123456789 fire_legend`",
+            "Использование: `/grant_title Telegram_ID code_титула`\n\n"
+            "Пример: `/grant_title 123456789 fire_legend`",
             parse_mode="Markdown")
         return
 
@@ -236,8 +213,7 @@ async def grant_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
     db = get_session()
     try:
-        from db.models.user import User
-        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        user = _get_user_by_tg_id(db, tg_id)
         if not user:
             await update.message.reply_text(f"❌ Пользователь `{tg_id}` не найден.",
                                             parse_mode="Markdown")
@@ -246,7 +222,7 @@ async def grant_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         if not title_info:
             await update.message.reply_text(
                 f"❌ Титул `{title_code}` не найден в каталоге.\n"
-                f"Сначала добавь: `/add_title {title_code} Название`",
+                f"Добавь сначала: `/add_title {title_code} Название`",
                 parse_mode="Markdown")
             return
         result     = grant_title(db, user.id, title_code)
@@ -262,7 +238,7 @@ async def grant_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         return
 
     await update.message.reply_text(
-        f"✅ *{hero_name}* (`{tg_id}`) получил титул «{title_name}»!",
+        f"✅ *{hero_name}* получил титул «{title_name}»!",
         parse_mode="Markdown")
     try:
         await context.bot.send_message(
@@ -270,7 +246,7 @@ async def grant_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             text=(
                 f"🎖 *Новый титул!*\n\n"
                 f"Тебе выдан титул *«{title_name}»*!\n\n"
-                f"Выбери его активным: `/my_titles`"
+                f"Сделай его активным: `/my_titles`"
             ),
             parse_mode="Markdown",
         )
@@ -278,14 +254,16 @@ async def grant_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         pass
 
 
-@admin_only
 async def add_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     if len(context.args) < 2:
         await update.message.reply_text(
             "Использование: `/add_title code Название Описание`\n\n"
-            "Например: `/add_title fire_legend Легенда Огня Выдаётся победителям ивента`",
+            "Пример: `/add_title fire_legend Легенда Огня Победитель ивента`",
             parse_mode="Markdown")
         return
+
     code        = context.args[0]
     name        = context.args[1]
     description = " ".join(context.args[2:]) if len(context.args) > 2 else None
@@ -301,8 +279,9 @@ async def add_title_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         parse_mode="Markdown")
 
 
-@admin_only
 async def list_titles_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     db = get_session()
     try:
         titles = get_title_catalog(db)
@@ -324,12 +303,13 @@ async def list_titles_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
 
 # ── Карточки ─────────────────────────────────────────────────
 
-@admin_only
 async def grant_card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     if len(context.args) < 2 or not context.args[0].isdigit():
         await update.message.reply_text(
-            "Использование: `/grant_card TG_ID code_карточки`\n\n"
-            "Например: `/grant_card 123456789 summer_card`",
+            "Использование: `/grant_card Telegram_ID code_карточки`\n\n"
+            "Пример: `/grant_card 123456789 summer_card`",
             parse_mode="Markdown")
         return
 
@@ -338,8 +318,7 @@ async def grant_card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
     db = get_session()
     try:
-        from db.models.user import User
-        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        user = _get_user_by_tg_id(db, tg_id)
         if not user:
             await update.message.reply_text(f"❌ Пользователь `{tg_id}` не найден.",
                                             parse_mode="Markdown")
@@ -364,7 +343,7 @@ async def grant_card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         return
 
     await update.message.reply_text(
-        f"✅ *{hero_name}* (`{tg_id}`) получил карточку «{card_name}»!",
+        f"✅ *{hero_name}* получил карточку «{card_name}»!",
         parse_mode="Markdown")
     try:
         await context.bot.send_photo(
@@ -373,7 +352,7 @@ async def grant_card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
             caption=(
                 f"🎴 *Новая карточка!*\n\n"
                 f"Тебе выдана карточка *«{card_name}»*!\n\n"
-                f"Выбери её активной: `/my_cards`"
+                f"Сделай её активной: `/my_cards`"
             ),
             parse_mode="Markdown",
         )
@@ -381,12 +360,13 @@ async def grant_card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         pass
 
 
-@admin_only
 async def add_card_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not is_admin(update.effective_user.id):
+        return ConversationHandler.END
     if len(context.args) < 2:
         await update.message.reply_text(
             "Использование: `/add_card code Название`\n\n"
-            "Например: `/add_card summer_card Карточка Лета`\n"
+            "Пример: `/add_card summer_card Карточка Лета`\n"
             "После команды пришли картинку.",
             parse_mode="Markdown")
         return ConversationHandler.END
@@ -417,13 +397,15 @@ async def got_card_image(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         db.close()
 
     await update.message.reply_text(
-        f"✅ Карточка `{code}` — *{name}* добавлена в каталог!",
+        f"✅ Карточка `{code}` — *{name}* добавлена в каталог!\n\n"
+        f"Выдать игроку: `/grant_card Telegram_ID {code}`",
         parse_mode="Markdown")
     return ConversationHandler.END
 
 
-@admin_only
 async def list_cards_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     db = get_session()
     try:
         cards = get_card_catalog(db)
@@ -442,8 +424,9 @@ async def list_cards_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 # ── Статистика ───────────────────────────────────────────────
 
-@admin_only
 async def bot_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    if not is_admin(update.effective_user.id):
+        return
     db = get_session()
     try:
         from db.models.user import User
@@ -451,7 +434,6 @@ async def bot_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         from db.models.quest import Quest
         users   = db.query(User).count()
         guilds  = db.query(Guild).count()
-        quests  = db.query(Quest).count()
         done    = db.query(Quest).filter(Quest.status == "completed").count()
         failed  = db.query(Quest).filter(Quest.status == "failed").count()
         premium = db.query(User).filter(User.is_premium == True).count()
@@ -462,9 +444,8 @@ async def bot_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         f"📊 *Статистика Anti-Doomer*\n\n"
         f"👥 Пользователей: *{users}*\n"
         f"🏰 Гильдий: *{guilds}*\n"
-        f"📜 Всего квестов: *{quests}*\n"
-        f"✅ Завершено: *{done}*\n"
-        f"❌ Провалено: *{failed}*\n"
+        f"✅ Завершено квестов: *{done}*\n"
+        f"❌ Провалено квестов: *{failed}*\n"
         f"👑 Premium-пользователей: *{premium}*",
         parse_mode="Markdown",
     )

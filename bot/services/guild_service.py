@@ -56,6 +56,34 @@ def get_member_count(db: Session, guild_id: int) -> int:
     return db.query(Membership).filter(Membership.guild_id == guild_id).count()
 
 
+def get_active_member_count(db: Session, guild_id: int) -> int:
+    """Участники которые были активны за последние 30 дней."""
+    from db.models.user import User
+    from datetime import date
+    thirty_days_ago = date.today() - timedelta(days=30)
+    return (
+        db.query(Membership)
+        .join(User, User.id == Membership.user_id)
+        .filter(
+            Membership.guild_id == guild_id,
+            User.last_completed_date >= thirty_days_ago,
+        )
+        .count()
+    )
+
+
+def get_votes_needed(db: Session, guild_id: int, difficulty: str) -> int:
+    """
+    Новая система голосования:
+    - Меньше 20 активных участников → всегда 2 голоса
+    - 20 и больше → easy=3, medium=5, hard=8
+    """
+    active = get_active_member_count(db, guild_id)
+    if active < 20:
+        return 2
+    return {"easy": 3, "medium": 5, "hard": 8}.get(difficulty, 3)
+
+
 def get_guild_stats(db: Session, guild_id: int) -> dict:
     week_ago = datetime.now() - timedelta(days=7)
     members  = get_guild_members(db, guild_id)
@@ -106,13 +134,11 @@ def extend_premium(db: Session, guild: Guild, days: int = 30) -> Guild:
 
 
 def increment_win_streak(db: Session, guild: Guild) -> int:
-    """Увеличивает серию побед. Возвращает новое значение."""
     guild.win_streak += 1
     db.commit()
     return guild.win_streak
 
 
 def reset_win_streak(db: Session, guild: Guild) -> None:
-    """Сбрасывает серию побед при провале."""
     guild.win_streak = 0
     db.commit()
