@@ -33,7 +33,7 @@ from bot.handlers.admin import (
     grant_guild_premium_cmd, grant_title_cmd, grant_card_cmd,
     add_title_cmd, list_titles_cmd,
     list_cards_cmd, bot_stats, build_add_card_handler,
-    whois, my_id,
+    my_id,
 )
 from bot.handlers.inventory import (
     my_titles, set_title_callback,
@@ -137,8 +137,7 @@ def main() -> None:
     app.add_handler(CommandHandler("list_titles",         list_titles_cmd))
     app.add_handler(CommandHandler("list_cards",          list_cards_cmd))
     app.add_handler(CommandHandler("bot_stats",           bot_stats))
-    app.add_handler(CommandHandler("whois",               whois))
-
+    
     # ── Группа ───────────────────────────────────────────────
     app.add_handler(MessageHandler(
         filters.StatusUpdate.NEW_CHAT_MEMBERS, on_bot_added_to_group))
