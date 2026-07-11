@@ -1,76 +1,71 @@
-# Copyright (c) 2010-2024 openpyxl
-
-from openpyxl.descriptors.serialisable import Serialisable
-from openpyxl.descriptors import (
-    Typed,
-    Alias,
+from datetime import datetime
+from sqlalchemy import (
+    BigInteger,
+    String,
+    DateTime,
+    ForeignKey,
+    func,
+    UniqueConstraint,
+    Text,
+    Boolean,
 )
-
-from openpyxl.descriptors.excel import ExtensionList
-from openpyxl.descriptors.nested import NestedBool
-
-from .text import Text, RichText
-from .layout import Layout
-from .shapes import GraphicalProperties
-
-from openpyxl.drawing.text import (
-    Paragraph,
-    RegularTextRun,
-    LineBreak,
-    ParagraphProperties,
-    CharacterProperties,
-)
+from sqlalchemy.orm import Mapped, mapped_column, relationship
+from db.base import Base
 
 
-class Title(Serialisable):
-    tagname = "title"
+class TitleCatalog(Base):
+    __tablename__ = "title_catalog"
 
-    tx = Typed(expected_type=Text, allow_none=True)
-    text = Alias('tx')
-    layout = Typed(expected_type=Layout, allow_none=True)
-    overlay = NestedBool(allow_none=True)
-    spPr = Typed(expected_type=GraphicalProperties, allow_none=True)
-    graphicalProperties = Alias('spPr')
-    txPr = Typed(expected_type=RichText, allow_none=True)
-    body = Alias('txPr')
-    extLst = Typed(expected_type=ExtensionList, allow_none=True)
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
 
-    __elements__ = ('tx', 'layout', 'overlay', 'spPr', 'txPr')
+    code: Mapped[str] = mapped_column(String(50), unique=True, nullable=False)
 
-    def __init__(self,
-                 tx=None,
-                 layout=None,
-                 overlay=None,
-                 spPr=None,
-                 txPr=None,
-                 extLst=None,
-                ):
-        if tx is None:
-            tx = Text()
-        self.tx = tx
-        self.layout = layout
-        self.overlay = overlay
-        self.spPr = spPr
-        self.txPr = txPr
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        server_default=func.now(),
+    )
 
 
+class UserTitle(Base):
+    __tablename__ = "user_titles"
 
-def title_maker(text):
-    title = Title()
-    paraprops = ParagraphProperties()
-    paraprops.defRPr = CharacterProperties()
-    paras = [Paragraph(r=[RegularTextRun(t=s)], pPr=paraprops) for s in text.split("\n")]
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
 
-    title.tx.rich.paragraphs = paras
-    return title
+    user_id: Mapped[int] = mapped_column(
+        BigInteger,
+        ForeignKey("users.id"),
+        nullable=False,
+    )
 
+    title_code: Mapped[str] = mapped_column(
+        String(50),
+        nullable=False,
+    )
 
-class TitleDescriptor(Typed):
+    is_active: Mapped[bool] = mapped_column(
+        Boolean,
+        default=False,
+        nullable=False,
+    )
 
-    expected_type = Title
-    allow_none = True
+    granted_at: Mapped[datetime] = mapped_column(
+        DateTime,
+        server_default=func.now(),
+    )
 
-    def __set__(self, instance, value):
-        if isinstance(value, str):
-            value = title_maker(value)
-        super().__set__(instance, value)
+    __table_args__ = (
+        UniqueConstraint(
+            "user_id",
+            "title_code",
+            name="uq_user_title",
+        ),
+    )
+
+    user = relationship(
+        "User",
+        back_populates="owned_titles",
+    )
