@@ -4,3 +4,4 @@ alembic
 psycopg2-binary
 apscheduler
 python-dotenv
+openpyxl>=3.1.2
