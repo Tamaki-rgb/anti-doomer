@@ -13,9 +13,8 @@ from db.models.title import TitleCatalog, UserTitle
 from db.models.card import CardCatalog, UserCard
 
 __all__ = [
-    "Guild", "User", "Quest", "GuildEvent",
-    "Membership", "QuestVote", "QuestMember",
-    "Reaction", "DailyCheckin", "Achievement",
-    "GuildMedia", "TitleCatalog", "UserTitle",
-    "CardCatalog", "UserCard",
+    "Guild","User","Quest","GuildEvent","Membership",
+    "QuestVote","QuestMember","Reaction","DailyCheckin",
+    "Achievement","GuildMedia","TitleCatalog","UserTitle",
+    "CardCatalog","UserCard",
 ]

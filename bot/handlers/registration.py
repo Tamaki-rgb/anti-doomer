@@ -15,9 +15,9 @@ def main_menu_keyboard():
     return ReplyKeyboardMarkup(
         [["📜 Новый квест", "🗡 Мои квесты"],
          ["🏆 Лидеры", "📖 История гильдии"],
-         ["👤 Профиль", "⚔️ Сменить гильдию"],
+         ["👤 Профиль", "📈 Статистика"],
          ["💎 Поддержать", "❓ Помощь"],
-         ["⚙️ Настройки"]],
+         ["⚔️ Сменить гильдию", "⚙️ Настройки"]],
         resize_keyboard=True,
     )
 
@@ -30,29 +30,24 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if user:
-            hero_name_existing = user.hero_name
-        else:
-            hero_name_existing = None
+            t = get_locale(user.language_code)
+            await update.message.reply_text(
+                f"⚔️ Ты уже зарегистрирован, *{user.hero_name}*!\n\nИспользуй меню ниже.",
+                parse_mode="Markdown", reply_markup=main_menu_keyboard())
+            return ConversationHandler.END
     finally:
         db.close()
 
-    if hero_name_existing:
-        await update.message.reply_text(
-            f"⚔️ Ты уже зарегистрирован, *{hero_name_existing}*!\n\nИспользуй меню ниже.",
-            parse_mode="Markdown", reply_markup=main_menu_keyboard(),
-        )
-        return ConversationHandler.END
-
+    # Выбор языка при первом запуске
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton("🇷🇺 Русский", callback_data="lang:ru")],
-        [InlineKeyboardButton("🇬🇧 English", callback_data="lang:en")],
-        [InlineKeyboardButton("🇹🇷 Türkçe", callback_data="lang:tr")],
+        [InlineKeyboardButton("🇷🇺 Русский",  callback_data="lang:ru")],
+        [InlineKeyboardButton("🇬🇧 English",  callback_data="lang:en")],
+        [InlineKeyboardButton("🇹🇷 Türkçe",   callback_data="lang:tr")],
+        [InlineKeyboardButton("🇰🇿 Қазақша", callback_data="lang:kk")],
+        [InlineKeyboardButton("🇪🇸 Español",  callback_data="lang:es")],
     ])
     await update.message.reply_text(
-        default_t.CHOOSE_LANGUAGE,
-        parse_mode="Markdown",
-        reply_markup=keyboard,
-    )
+        default_t.CHOOSE_LANGUAGE, parse_mode="Markdown", reply_markup=keyboard)
     return CHOOSE_LANG
 
 
@@ -65,9 +60,7 @@ async def got_language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
     await query.edit_message_text(t.LANGUAGE_SET)
     await context.bot.send_message(
         chat_id=query.from_user.id,
-        text=t.WELCOME_PRIVATE,
-        parse_mode="Markdown",
-    )
+        text=t.WELCOME_PRIVATE, parse_mode="Markdown")
     return HERO_NAME
 
 
@@ -88,10 +81,8 @@ async def got_motivation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     context.user_data["main_goal"] = update.message.text.strip()
     lang = context.user_data.get("language_code", "ru")
-    t = get_locale(lang)
+    t    = get_locale(lang)
 
-    # ВАЖНО: извлекаем все значения ДО закрытия сессии,
-    # иначе обращение к user.hero_name после db.close() падает с ошибкой
     hero_name_out = None
     main_goal_out = None
     guilds_data   = []
@@ -100,7 +91,8 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         db = get_session()
         try:
             user = user_service.create_user(
-                db=db, telegram_user_id=update.effective_user.id,
+                db=db,
+                telegram_user_id=update.effective_user.id,
                 hero_name=context.user_data["hero_name"],
                 motivation=context.user_data["motivation"],
                 main_goal=context.user_data["main_goal"],
@@ -108,28 +100,23 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             user.language_code = lang
             db.commit()
             db.refresh(user)
-
             hero_name_out = user.hero_name
             main_goal_out = user.main_goal
-
-            guilds = guild_service.get_all_guilds(db)
-            guilds_data = [(g.id, g.title) for g in guilds]
+            guilds        = guild_service.get_all_guilds(db)
+            guilds_data   = [(g.id, g.title) for g in guilds]
         finally:
             db.close()
     except Exception as e:
-        # Если что-то пошло не так — пользователь не должен зависать молча
         await update.message.reply_text(
-            "⚠️ Произошла ошибка при регистрации. Попробуй ещё раз: /start\n\n"
-            f"_Техническая информация: {type(e).__name__}_",
-            parse_mode="Markdown",
-        )
+            f"⚠️ Ошибка при регистрации. Попробуй /start снова.\n\n_{type(e).__name__}_",
+            parse_mode="Markdown")
         return ConversationHandler.END
 
     if not guilds_data:
         await update.message.reply_text(
-            t.REGISTRATION_DONE.format(hero_name=hero_name_out, main_goal=main_goal_out),
-            parse_mode="Markdown",
-        )
+            t.REGISTRATION_DONE.format(
+                hero_name=hero_name_out, main_goal=main_goal_out),
+            parse_mode="Markdown")
         await update.message.reply_text(t.NO_GUILDS_AVAILABLE, parse_mode="Markdown")
         return ConversationHandler.END
 
@@ -138,35 +125,37 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         for gid, title in guilds_data
     ])
     await update.message.reply_text(
-        t.REGISTRATION_DONE.format(hero_name=hero_name_out, main_goal=main_goal_out),
-        parse_mode="Markdown", reply_markup=keyboard,
-    )
+        t.REGISTRATION_DONE.format(
+            hero_name=hero_name_out, main_goal=main_goal_out),
+        parse_mode="Markdown", reply_markup=keyboard)
     return CHOOSE_GUILD
 
 
 async def choose_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    query = update.callback_query
+    query    = update.callback_query
     await query.answer()
     guild_id = int(query.data.split(":")[1])
 
-    guild_title_out  = None
-    hero_name_out    = None
-    lang_out         = "ru"
-    onboarding_done  = 1
+    guild_title_out = None
+    hero_name_out   = None
+    lang_out        = "ru"
+    onboarding_done = 1
+    guild_chat_id   = None
+    main_goal_out   = None
 
     try:
         db = get_session()
         try:
             user  = user_service.get_user_by_telegram_id(db, query.from_user.id)
             guild = guild_service.get_guild_by_id(db, guild_id)
-            t = get_locale(user.language_code if user else "ru")
+            t     = get_locale(user.language_code if user else "ru")
 
             if not user or not guild:
                 await query.edit_message_text(t.ERROR_GENERIC)
                 return ConversationHandler.END
 
             member_count = guild_service.get_member_count(db, guild.id)
-            role = "OWNER" if member_count == 0 else "MEMBER"
+            role         = "OWNER" if member_count == 0 else "MEMBER"
             user_service.join_guild(db, user, guild, role=role)
 
             if not guild.owner_id and role == "OWNER":
@@ -175,8 +164,12 @@ async def choose_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
             guild_service.log_event(db, guild.id, "new_member", user_id=user.id)
 
+            # Проверяем early_bird
+            from bot.services.auto_rewards import check_early_bird
+            check_early_bird(db, user.id, guild.id)
+
             hero_name_out   = user.hero_name
-            main_goal_user  = user.main_goal
+            main_goal_out   = user.main_goal
             guild_title_out = guild.title
             guild_chat_id   = guild.telegram_chat_id
             lang_out        = user.language_code
@@ -185,31 +178,27 @@ async def choose_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
             await context.bot.send_message(
                 chat_id=guild_chat_id,
                 text=t.GROUP_NEW_MEMBER.format(
-                    hero_name=hero_name_out, main_goal=main_goal_user),
-                parse_mode="Markdown",
-            )
+                    hero_name=hero_name_out, main_goal=main_goal_out),
+                parse_mode="Markdown")
         finally:
             db.close()
     except Exception as e:
         await query.edit_message_text(
-            f"⚠️ Ошибка при вступлении в гильдию. Попробуй /start ещё раз.\n\n"
-            f"_{type(e).__name__}_",
-            parse_mode="Markdown",
-        )
+            f"⚠️ Ошибка при вступлении. Попробуй /start снова.\n\n_{type(e).__name__}_",
+            parse_mode="Markdown")
         return ConversationHandler.END
 
     t = get_locale(lang_out)
     await query.edit_message_text(
-        t.GUILD_JOINED.format(guild_title=guild_title_out), parse_mode="Markdown"
-    )
+        t.GUILD_JOINED.format(guild_title=guild_title_out), parse_mode="Markdown")
     await context.bot.send_message(
         chat_id=query.from_user.id, text="—",
-        reply_markup=main_menu_keyboard(),
-    )
+        reply_markup=main_menu_keyboard())
 
     if not onboarding_done:
         from bot.handlers.onboarding import send_onboarding, mark_onboarding_done
-        await send_onboarding(context.bot, query.from_user.id, hero_name_out, lang_out)
+        await send_onboarding(
+            context.bot, query.from_user.id, hero_name_out, lang_out)
         db2 = get_session()
         try:
             u = user_service.get_user_by_telegram_id(db2, query.from_user.id)
@@ -225,9 +214,10 @@ async def switch_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
-            await update.message.reply_text(default_t.NOT_REGISTERED, parse_mode="Markdown")
+            await update.message.reply_text(
+                default_t.NOT_REGISTERED, parse_mode="Markdown")
             return
-        t = get_locale(user.language_code)
+        t           = get_locale(user.language_code)
         memberships = user_service.get_user_guilds(db, user)
         if not memberships:
             await update.message.reply_text(t.NOT_IN_GUILD, parse_mode="Markdown")
@@ -244,8 +234,9 @@ async def switch_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         t.SELECT_ACTIVE_GUILD, parse_mode="Markdown", reply_markup=keyboard)
 
 
-async def switch_guild_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    query = update.callback_query
+async def switch_guild_callback(
+        update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query    = update.callback_query
     await query.answer()
     guild_id = int(query.data.split(":")[1])
 
@@ -253,18 +244,17 @@ async def switch_guild_callback(update: Update, context: ContextTypes.DEFAULT_TY
     try:
         user  = user_service.get_user_by_telegram_id(db, query.from_user.id)
         guild = guild_service.get_guild_by_id(db, guild_id)
-        t = get_locale(user.language_code if user else "ru")
+        t     = get_locale(user.language_code if user else "ru")
         if not user or not guild:
             await query.edit_message_text(t.ERROR_GENERIC)
             return
-        guild_title_out = guild.title
+        guild_title = guild.title
         user_service.set_active_guild(db, user, guild_id)
     finally:
         db.close()
 
     await query.edit_message_text(
-        t.ACTIVE_GUILD_SET.format(title=guild_title_out), parse_mode="Markdown"
-    )
+        t.ACTIVE_GUILD_SET.format(title=guild_title), parse_mode="Markdown")
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
