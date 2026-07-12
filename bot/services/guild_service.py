@@ -15,6 +15,17 @@ def get_guild_by_id(db: Session, guild_id: int) -> Guild | None:
 def get_all_guilds(db: Session) -> list[Guild]:
     return db.query(Guild).order_by(Guild.created_at.desc()).all()
 
+
+def get_guilds_for_user(db: Session, user_id: int) -> list[Guild]:
+    return (
+        db.query(Guild)
+        .join(Membership, Membership.guild_id == Guild.id)
+        .filter(Membership.user_id == user_id)
+        .order_by(Guild.title.asc(), Guild.created_at.desc())
+        .all()
+    )
+
+
 def create_guild(db: Session, telegram_chat_id: int, title: str,
                  owner_id: int | None = None) -> Guild:
     guild = Guild(telegram_chat_id=telegram_chat_id, title=title, owner_id=owner_id)

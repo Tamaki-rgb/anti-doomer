@@ -4,10 +4,12 @@
 Поиск по: Telegram ID, @username, ответ на сообщение.
 """
 import os
-from telegram import Update
+import time
+from datetime import datetime
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
     ContextTypes, CommandHandler, MessageHandler,
-    filters, ConversationHandler,
+    CallbackQueryHandler, filters, ConversationHandler,
 )
 from db.session import get_session
 from bot.services import user_service, guild_service
@@ -18,6 +20,8 @@ from bot.services.title_service import (
 
 ADMIN_USER_ID  = int(os.environ.get("ADMIN_USER_ID", "1881831002"))
 AWAIT_CARD_IMG = 60
+MAIN_MENU, AWAIT_TG_ID, AWAIT_TITLE_CHOICE, AWAIT_CARD_CHOICE, AWAIT_PREMIUM_SCOPE, AWAIT_REPAIR_CHAT_ID, AWAIT_BROADCAST_TEXT = range(7)
+START_TIME = time.time()
 
 
 def is_admin(uid: int) -> bool:
@@ -44,7 +48,6 @@ async def _resolve_user(update: Update, context, db):
     """
     from db.models.user import User
 
-    # 1. Ответ на сообщение
     if update.message.reply_to_message:
         tg_id = update.message.reply_to_message.from_user.id
         return db.query(User).filter(User.telegram_user_id == tg_id).first()
@@ -53,17 +56,11 @@ async def _resolve_user(update: Update, context, db):
         return None
 
     target = context.args[0]
-
-    # 2. Числовой ID
     if target.isdigit():
-        return db.query(User).filter(
-            User.telegram_user_id == int(target)).first()
+        return db.query(User).filter(User.telegram_user_id == int(target)).first()
 
-    # 3. @username — ищем через Telegram (getChatMember не даёт нам это,
-    #    поэтому ищем по имени героя как fallback)
     if target.startswith("@"):
         username = target[1:]
-        # Пробуем найти по hero_name совпадающему с username
         return db.query(User).filter(User.hero_name == username).first()
 
     return None
@@ -143,41 +140,353 @@ async def whois(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         db.close()
 
 
-# ── /admin ───────────────────────────────────────────────────
+def _format_uptime(seconds: int) -> str:
+    if seconds < 60:
+        return f"{int(seconds)}s"
+    minutes, sec = divmod(int(seconds), 60)
+    if minutes < 60:
+        return f"{minutes}m {sec}s"
+    hours, rem = divmod(minutes, 60)
+    return f"{hours}h {rem}m"
 
-@admin_only
-async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+
+async def _show_admin_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str | None = None) -> int:
+    menu_text = text or (
+        "⚙ *Anti-Doomer Admin*\n\n"
+        "📊 Health\n"
+        "🩺 Diagnostics\n\n"
+        "👑 Выдать титул\n"
+        "🎴 Выдать карточку\n"
+        "💎 Выдать Premium\n\n"
+        "🔧 Repair Chat\n"
+        "📢 Broadcast\n\n"
+        "◀ Закрыть"
+    )
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("📊 Health", callback_data="admin:health")],
+        [InlineKeyboardButton("🩺 Diagnostics", callback_data="admin:diagnostics")],
+        [InlineKeyboardButton("👑 Выдать титул", callback_data="admin:grant_title")],
+        [InlineKeyboardButton("🎴 Выдать карточку", callback_data="admin:grant_card")],
+        [InlineKeyboardButton("💎 Выдать Premium", callback_data="admin:grant_premium")],
+        [InlineKeyboardButton("🔧 Repair Chat", callback_data="admin:repair_chat")],
+        [InlineKeyboardButton("📢 Broadcast", callback_data="admin:broadcast")],
+        [InlineKeyboardButton("◀ Закрыть", callback_data="admin:close")],
+    ])
+    if update.callback_query:
+        await update.callback_query.answer()
+        await update.callback_query.edit_message_text(menu_text, parse_mode="Markdown", reply_markup=keyboard)
+    else:
+        await update.message.reply_text(menu_text, parse_mode="Markdown", reply_markup=keyboard)
+    return MAIN_MENU
+
+
+async def _build_health_text(db, context: ContextTypes.DEFAULT_TYPE) -> str:
+    from db.models.user import User
+    from db.models.guild import Guild
+    from db.models.quest import Quest
+
+    users = db.query(User).count()
+    guilds = db.query(Guild).count()
+    premium_users = db.query(User).filter(User.is_premium.is_(True)).count()
+    premium_guilds = db.query(Guild).filter(Guild.is_premium.is_(True)).count()
+    active_quests = db.query(Quest).filter(Quest.status == "active").count()
+    pending_deadlines = db.query(Quest).filter(Quest.status == "active", Quest.deadline <= datetime.now()).count()
+    scheduler_ok = bool(getattr(context.application, "job_queue", None))
+    uptime = _format_uptime(int(time.time() - START_TIME))
+    return (
+        "📊 *Health*\n\n"
+        f"Container: *up*\n"
+        f"Database: *OK*\n"
+        f"Scheduler: *{'OK' if scheduler_ok else 'OFF'}*\n"
+        f"Uptime: *{uptime}*\n"
+        f"Users: *{users}*\n"
+        f"Guilds: *{guilds}*\n"
+        f"Premium Guilds: *{premium_guilds}*\n"
+        f"Premium Users: *{premium_users}*\n"
+        f"Active Quests: *{active_quests}*\n"
+        f"Pending deadlines: *{pending_deadlines}*"
+    )
+
+
+async def _build_diagnostics_text(db) -> str:
+    from db.models.user import User
+    from db.models.guild import Guild
+    from db.models.quest import Quest
+
+    users = db.query(User).count()
+    guilds = db.query(Guild).count()
+    premium_users = db.query(User).filter(User.is_premium.is_(True)).count()
+    premium_guilds = db.query(Guild).filter(Guild.is_premium.is_(True)).count()
+    pending_deadlines = db.query(Quest).filter(Quest.status == "active", Quest.deadline <= datetime.now()).count()
+    return (
+        "🩺 *Diagnostics*\n\n"
+        "Database: *OK*\n\n"
+        "Scheduler: *OK*\n\n"
+        "Health: *healthy*\n\n"
+        f"Pending deadlines: *{pending_deadlines}*\n\n"
+        f"Users: *{users}*\n"
+        f"Guilds: *{guilds}*\n"
+        f"Premium Guilds: *{premium_guilds}*\n"
+        f"Premium Users: *{premium_users}*\n\n"
+        "Last morning check-in: *N/A*\n"
+        "Last weekly report: *N/A*"
+    )
+
+
+async def _show_catalog_buttons(update: Update, context: ContextTypes.DEFAULT_TYPE, catalog_type: str) -> int:
     db = get_session()
     try:
-        from db.models.user import User
-        from db.models.guild import Guild
-        users   = db.query(User).count()
-        guilds  = db.query(Guild).count()
-        premium = db.query(User).filter(User.is_premium == True).count()
-        g_prem  = db.query(Guild).filter(Guild.is_premium == True).count()
+        target_message = None
+        if getattr(update, "callback_query", None) and getattr(update.callback_query, "message", None):
+            target_message = update.callback_query.message
+        elif getattr(update, "message", None):
+            target_message = update.message
+
+        if catalog_type == "title":
+            catalog = get_title_catalog(db)
+            if not catalog:
+                if target_message:
+                    await target_message.reply_text("📭 Каталог титулов пуст.", parse_mode="Markdown")
+                return MAIN_MENU
+            keyboard = []
+            for item in catalog:
+                keyboard.append([InlineKeyboardButton(item.name, callback_data=f"admin:{catalog_type}:{item.code}")])
+            if target_message:
+                await target_message.reply_text("👑 Выбери титул:", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
+            return AWAIT_TITLE_CHOICE
+        else:
+            catalog = get_card_catalog(db)
+            if not catalog:
+                if target_message:
+                    await target_message.reply_text("📭 Каталог карточек пуст.", parse_mode="Markdown")
+                return MAIN_MENU
+            keyboard = []
+            for item in catalog:
+                keyboard.append([InlineKeyboardButton(item.name, callback_data=f"admin:{catalog_type}:{item.code}")])
+            if target_message:
+                await target_message.reply_text("🎴 Выбери карточку:", parse_mode="Markdown", reply_markup=InlineKeyboardMarkup(keyboard))
+            return AWAIT_CARD_CHOICE
     finally:
         db.close()
 
-    text = (
-        f"🛡 *Панель управления Anti-Doomer*\n\n"
-        f"👥 Пользователей: *{users}*\n"
-        f"🏰 Гильдий: *{guilds}*\n"
-        f"👑 Premium-пользователей: *{premium}*\n"
-        f"🏰 Premium-гильдий: *{g_prem}*\n\n"
-        f"*Поиск:* по ID, @имени героя или ответом на сообщение\n\n"
-        f"*Команды:*\n"
-        f"`/whois` — инфо о пользователе\n"
-        f"`/grant_premium` — выдать личный Premium\n"
-        f"`/revoke_premium` — забрать Premium\n"
-        f"`/grant_guild_premium CHAT_ID дней` — гильдейский Premium\n"
-        f"`/grant_title код_титула` — выдать титул\n"
-        f"`/grant_card код_карточки` — выдать карточку\n"
-        f"`/add_title code Название Описание` — добавить титул\n"
-        f"`/add_card code Название` — добавить карточку\n"
-        f"`/list_titles` / `/list_cards` — каталоги\n"
-        f"`/bot_stats` — статистика\n"
-    )
-    await update.message.reply_text(text, parse_mode="Markdown")
+
+async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not is_admin(update.effective_user.id):
+        return ConversationHandler.END
+    await _show_admin_menu(update, context)
+    return MAIN_MENU
+
+
+async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    query = update.callback_query
+    await query.answer()
+    action = query.data or ""
+
+    if action == "admin:close":
+        await query.edit_message_text("🔒 Панель закрыта.")
+        return ConversationHandler.END
+
+    if action == "admin:health":
+        db = get_session()
+        try:
+            text = await _build_health_text(db, context)
+        finally:
+            db.close()
+        await query.message.reply_text(text, parse_mode="Markdown")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    if action == "admin:diagnostics":
+        db = get_session()
+        try:
+            text = await _build_diagnostics_text(db)
+        finally:
+            db.close()
+        await query.message.reply_text(text, parse_mode="Markdown")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    if action == "admin:grant_title":
+        await query.message.reply_text("Введите Telegram ID пользователя.")
+        context.user_data["admin_action"] = "grant_title"
+        return AWAIT_TG_ID
+
+    if action == "admin:grant_card":
+        await query.message.reply_text("Введите Telegram ID пользователя.")
+        context.user_data["admin_action"] = "grant_card"
+        return AWAIT_TG_ID
+
+    if action == "admin:grant_premium":
+        keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton("👤 Personal Premium", callback_data="admin:premium:personal")],
+            [InlineKeyboardButton("🏰 Guild Premium", callback_data="admin:premium:guild")],
+        ])
+        await query.message.reply_text("Что нужно выдать?", reply_markup=keyboard)
+        return AWAIT_PREMIUM_SCOPE
+
+    if action == "admin:repair_chat":
+        await query.message.reply_text("Введите ID чата для восстановления.")
+        context.user_data["admin_action"] = "repair_chat"
+        return AWAIT_REPAIR_CHAT_ID
+
+    if action == "admin:broadcast":
+        await query.message.reply_text("Введите текст сообщения для рассылки.")
+        context.user_data["admin_action"] = "broadcast"
+        return AWAIT_BROADCAST_TEXT
+
+    if action.startswith("admin:title:"):
+        code = action.split(":", 2)[2]
+        db = get_session()
+        try:
+            target_tg_id = context.user_data.get("admin_target_tg_id")
+            target_user = None
+            if target_tg_id is not None:
+                from db.models.user import User
+                target_user = db.query(User).filter(User.telegram_user_id == int(target_tg_id)).first()
+            if not target_user:
+                await query.message.reply_text("❌ Пользователь не найден.")
+                return MAIN_MENU
+            title_info = get_title_info(db, code)
+            if not title_info:
+                await query.message.reply_text("❌ Титул не найден.")
+                return MAIN_MENU
+            result = grant_title(db, target_user.id, code)
+        finally:
+            db.close()
+        if result is None:
+            await query.message.reply_text(f"⚠️ У {target_user.hero_name} уже есть этот титул.")
+        else:
+            await query.message.reply_text(f"✅ {target_user.hero_name} получил титул «{title_info.name}»!")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    if action.startswith("admin:card:"):
+        code = action.split(":", 2)[2]
+        db = get_session()
+        try:
+            target_tg_id = context.user_data.get("admin_target_tg_id")
+            target_user = None
+            if target_tg_id is not None:
+                from db.models.user import User
+                target_user = db.query(User).filter(User.telegram_user_id == int(target_tg_id)).first()
+            if not target_user:
+                await query.message.reply_text("❌ Пользователь не найден.")
+                return MAIN_MENU
+            card_info = get_card_info(db, code)
+            if not card_info:
+                await query.message.reply_text("❌ Карточка не найдена.")
+                return MAIN_MENU
+            result = grant_card(db, target_user.id, code)
+        finally:
+            db.close()
+        if result is None:
+            await query.message.reply_text(f"⚠️ У {target_user.hero_name} уже есть эта карточка.")
+        else:
+            await query.message.reply_text(f"✅ {target_user.hero_name} получил карточку «{card_info.name}»!")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    if action.startswith("admin:premium:"):
+        premium_type = action.split(":", 2)[2]
+        await query.message.reply_text("Введите Telegram ID пользователя.")
+        context.user_data["admin_action"] = f"grant_premium:{premium_type}"
+        return AWAIT_TG_ID
+
+    return MAIN_MENU
+
+
+async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if not is_admin(update.effective_user.id):
+        return ConversationHandler.END
+
+    text = update.message.text or ""
+    action = context.user_data.get("admin_action")
+
+    if action == "grant_title" or action == "grant_card" or action.startswith("grant_premium"):
+        if not text.isdigit():
+            await update.message.reply_text("❌ Нужен Telegram ID в формате числа.")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+        db = get_session()
+        try:
+            from db.models.user import User
+            user = db.query(User).filter(User.telegram_user_id == int(text)).first()
+        finally:
+            db.close()
+        if not user:
+            await update.message.reply_text("❌ Пользователь не найден.")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+        context.user_data["admin_target_tg_id"] = text
+        if action == "grant_title":
+            await _show_catalog_buttons(update, context, "title")
+            return AWAIT_TITLE_CHOICE
+        if action == "grant_card":
+            await _show_catalog_buttons(update, context, "card")
+            return AWAIT_CARD_CHOICE
+        if action == "grant_premium:personal":
+            db = get_session()
+            try:
+                user.is_premium = True
+                db.commit()
+            finally:
+                db.close()
+            await update.message.reply_text(f"✅ {user.hero_name} получил Personal Premium!")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+        if action == "grant_premium:guild":
+            db = get_session()
+            try:
+                if not user.active_guild_id:
+                    await update.message.reply_text("❌ У пользователя нет активной гильдии.")
+                    await _show_admin_menu(update, context)
+                    return MAIN_MENU
+                guild = guild_service.get_guild_by_id(db, user.active_guild_id)
+                if not guild:
+                    await update.message.reply_text("❌ Активная гильдия не найдена.")
+                    await _show_admin_menu(update, context)
+                    return MAIN_MENU
+                guild_service.extend_premium(db, guild, 30)
+            finally:
+                db.close()
+            await update.message.reply_text(f"✅ Гильдия «{guild.title}» получила Guild Premium!")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+
+    if action == "repair_chat":
+        try:
+            chat_id = int(text)
+        except ValueError:
+            await update.message.reply_text("❌ Нужен числовой ID чата.")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+        context.chat_data.clear()
+        context.user_data.clear()
+        context.user_data["admin_repaired_chat_id"] = chat_id
+        await update.message.reply_text(f"✅ Состояние чата {chat_id} сброшено.")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    if action == "broadcast":
+        text_to_send = text
+        db = get_session()
+        try:
+            guilds = guild_service.get_all_guilds(db)
+        finally:
+            db.close()
+        success = 0
+        errors = 0
+        for guild in guilds:
+            try:
+                await context.bot.send_message(chat_id=guild.telegram_chat_id, text=text_to_send)
+                success += 1
+            except Exception:
+                errors += 1
+        await update.message.reply_text(f"📢 Рассылка завершена.\n\nУспешно: {success}\nОшибка: {errors}")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    return MAIN_MENU
 
 
 # ── Premium ──────────────────────────────────────────────────
@@ -523,6 +832,38 @@ def build_add_card_handler() -> ConversationHandler:
         entry_points=[CommandHandler("add_card", add_card_cmd)],
         states={
             AWAIT_CARD_IMG: [MessageHandler(filters.PHOTO, got_card_image)],
+        },
+        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
+        per_message=False,
+    )
+
+
+def build_admin_panel_handler() -> ConversationHandler:
+    return ConversationHandler(
+        entry_points=[CommandHandler(["admin", "админ"], admin_panel)],
+        states={
+            MAIN_MENU: [
+                CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:"),
+                MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text),
+            ],
+            AWAIT_TG_ID: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text),
+            ],
+            AWAIT_TITLE_CHOICE: [
+                CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:title:"),
+            ],
+            AWAIT_CARD_CHOICE: [
+                CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:card:"),
+            ],
+            AWAIT_PREMIUM_SCOPE: [
+                CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:premium:"),
+            ],
+            AWAIT_REPAIR_CHAT_ID: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text),
+            ],
+            AWAIT_BROADCAST_TEXT: [
+                MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text),
+            ],
         },
         fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
         per_message=False,

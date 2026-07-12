@@ -10,7 +10,12 @@ from bot.handlers.quest import build_quest_handler, build_quest_result_handler, 
 from bot.handlers.profile import show_profile, show_leaderboard, show_history, show_help, show_members, show_stats
 from bot.handlers.guild import on_bot_added_to_group, register_guild_command, join_guild_command
 from bot.handlers.settings import build_settings_handler
-from bot.handlers.admin import admin_panel, grant_premium, revoke_premium, grant_guild_premium_cmd, grant_title_cmd, grant_card_cmd, add_title_cmd, list_titles_cmd, list_cards_cmd, bot_stats, build_add_card_handler, whois, my_id
+from bot.handlers.admin import (
+    admin_panel, grant_premium, revoke_premium, grant_guild_premium_cmd,
+    grant_title_cmd, grant_card_cmd, add_title_cmd, list_titles_cmd,
+    list_cards_cmd, bot_stats, build_add_card_handler, whois, my_id,
+    build_admin_panel_handler, admin_menu_callback,
+)
 from bot.handlers.inventory import my_titles, set_title_callback, my_cards, set_card_callback, set_emoji, set_emoji_callback, set_note
 from bot.handlers.donate import donate_menu, donate_callback, precheckout_handler, successful_payment_handler
 from bot.handlers.guild_manage import guild_info, guild_stats, promote_user, demote_user, my_gifs, delete_gif, build_upload_gif_handler
@@ -32,8 +37,10 @@ def main() -> None:
     app.add_handler(build_quest_result_handler())
     app.add_handler(build_upload_gif_handler())
     app.add_handler(build_add_card_handler())
+    app.add_handler(build_admin_panel_handler())
 
     app.add_handler(CallbackQueryHandler(handle_vote,           pattern=r"^vote_(yes|no):\d+$"))
+    app.add_handler(CallbackQueryHandler(admin_menu_callback,     pattern=r"^admin:"))
     app.add_handler(CallbackQueryHandler(handle_support_cheer,  pattern=r"^support_cheer:\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(menu_new_quest_callback,pattern=r"^menu:new_quest$"))
     app.add_handler(CallbackQueryHandler(switch_guild_callback,  pattern=r"^switch_guild:"))
@@ -71,7 +78,6 @@ def main() -> None:
         ("myid",           my_id),
         ("join",           join_guild_command),
         ("register_guild", register_guild_command),
-        ("admin",          admin_panel),
         ("whois",          whois),
         ("grant_premium",  grant_premium),
         ("revoke_premium", revoke_premium),

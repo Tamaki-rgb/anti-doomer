@@ -1,3 +1,4 @@
+import math
 from datetime import datetime, timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -18,6 +19,20 @@ AWAIT_PROOF = 20
 CANCEL_KB = InlineKeyboardMarkup([[
     InlineKeyboardButton("❌ Отменить", callback_data="quest_cancel")
 ]])
+
+
+def format_deadline_label(deadline: datetime, now: datetime = None) -> str:
+    current_time = now or datetime.utcnow()
+    delta = deadline - current_time
+    if delta.total_seconds() <= 0:
+        return "через 0 ч."
+
+    total_hours = math.ceil(delta.total_seconds() / 3600)
+    if total_hours < 24:
+        return f"через {total_hours} ч."
+
+    total_days = math.ceil(delta.total_seconds() / 86400)
+    return f"через {total_days} д."
 
 
 async def cancel_quest_creation(
@@ -240,13 +255,7 @@ async def _save_quest(user_id: int, deadline: datetime, context,
         diff  = context.user_data["difficulty"]
 
         # Вычисляем человекочитаемый срок
-        delta      = deadline - datetime.utcnow()
-        total_hours = int(delta.total_seconds() / 3600)
-        if total_hours < 24:
-            deadline_str = f"через {total_hours} ч."
-        else:
-            days = delta.days
-            deadline_str = f"через {days} д."
+        deadline_str = format_deadline_label(deadline)
 
         quest = quest_service.create_quest(
             db=db, user_id=user.id, guild_id=guild.id,

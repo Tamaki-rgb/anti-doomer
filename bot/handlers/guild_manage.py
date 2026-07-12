@@ -31,6 +31,39 @@ def _get_user_role(db, user_id: int, guild_id: int) -> str | None:
 
 # ── /guild_info — карточка гильдии ──────────────────────────
 
+def extract_upload_media(message) -> tuple[str, str] | None:
+    """Извлекает file_id и имя файла из любой анимации Telegram.
+
+    Поддерживаются: встроенные GIF/анимации, animation, gif-документы и
+    mp4-анимации, приходящие как video.
+    """
+    animation = getattr(message, "animation", None)
+    if animation:
+        return animation.file_id, animation.file_name or "animation.gif"
+
+    document = getattr(message, "document", None)
+    if document:
+        mime_type = (document.mime_type or "").lower()
+        file_name = (document.file_name or "").lower()
+        if (
+            mime_type.startswith("image/gif")
+            or mime_type.startswith("video/")
+            or file_name.endswith(".gif")
+            or file_name.endswith(".mp4")
+            or file_name.endswith(".webm")
+        ):
+            return document.file_id, document.file_name or "animation.gif"
+        return None
+
+    video = getattr(message, "video", None)
+    if video:
+        mime_type = (video.mime_type or "").lower()
+        if mime_type.startswith("video/") and ("mp4" in mime_type or "webm" in mime_type):
+            return video.file_id, video.file_name or "animation.mp4"
+
+    return None
+
+
 async def guild_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     db = get_session()
     try:
@@ -259,7 +292,7 @@ async def upload_gif_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     await update.message.reply_text(
         f"📤 *Загрузка {label} GIF*\n\n"
         f"Сейчас загружено: *{count}/{MAX_GIFS_PER_TYPE}*\n\n"
-        f"Отправь GIF-файл — я покажу превью и спрошу подтверждение.\n"
+        f"Отправь любую анимацию Telegram — я покажу превью и спрошу подтверждение.\n"
         f"Или напиши /cancel чтобы отменить.",
         parse_mode="Markdown",
     )
@@ -267,22 +300,15 @@ async def upload_gif_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 
 async def upload_gif_receive(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """Получаем GIF и показываем превью с кнопками подтверждения."""
-    if not update.message.animation and not update.message.document:
-        await update.message.reply_text("❌ Это не GIF. Отправь анимацию в формате .gif")
+    """Получаем анимацию и показываем превью с кнопками подтверждения."""
+    media = extract_upload_media(update.message)
+    if not media:
+        await update.message.reply_text(
+            "❌ Это не анимация Telegram. Отправь GIF, встроенную анимацию или короткий mp4-анимацию."
+        )
         return AWAIT_GIF
 
-    # Получаем file_id
-    if update.message.animation:
-        file_id   = update.message.animation.file_id
-        file_name = update.message.animation.file_name or "animation.gif"
-    else:
-        file_id   = update.message.document.file_id
-        file_name = update.message.document.file_name or "file.gif"
-
-    if not file_name.lower().endswith(".gif"):
-        await update.message.reply_text("❌ Нужен именно .gif файл.")
-        return AWAIT_GIF
+    file_id, file_name = media
 
     context.user_data["upload_file_id"]   = file_id
     context.user_data["upload_file_name"] = file_name
@@ -416,7 +442,7 @@ def build_upload_gif_handler() -> ConversationHandler:
         entry_points=[CommandHandler("upload_gif", upload_gif_start)],
         states={
             AWAIT_GIF: [
-                MessageHandler(filters.ANIMATION | filters.Document.GIF, upload_gif_receive),
+                MessageHandler(filters.ANIMATION | filters.VIDEO | filters.Document, upload_gif_receive),
                 CallbackQueryHandler(upload_gif_confirm, pattern=r"^gif_confirm:"),
             ],
         },

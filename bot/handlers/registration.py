@@ -102,7 +102,7 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             db.refresh(user)
             hero_name_out = user.hero_name
             main_goal_out = user.main_goal
-            guilds        = guild_service.get_all_guilds(db)
+            guilds        = guild_service.get_guilds_for_user(db, user.id)
             guilds_data   = [(g.id, g.title) for g in guilds]
         finally:
             db.close()

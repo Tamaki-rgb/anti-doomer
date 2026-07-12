@@ -11,6 +11,10 @@ from bot.locales import get_locale
 logger = logging.getLogger(__name__)
 
 
+def get_scheduler_timezone():
+    return datetime.now().astimezone().tzinfo
+
+
 async def check_deadlines(app: Application) -> None:
     db = get_session()
     try:
@@ -144,7 +148,7 @@ async def send_inactive_reminder(app: Application) -> None:
 
 
 def start_scheduler(app: Application) -> AsyncIOScheduler:
-    scheduler = AsyncIOScheduler()
+    scheduler = AsyncIOScheduler(timezone=get_scheduler_timezone())
     scheduler.add_job(check_deadlines,       "interval", minutes=1,   args=[app], id="deadline_checker")
     scheduler.add_job(check_reminders,       "interval", minutes=5,   args=[app], id="reminder_checker")
     scheduler.add_job(send_daily_checkin,    "cron", hour=9,  minute=0, args=[app], id="daily_checkin")
