@@ -840,7 +840,7 @@ def build_add_card_handler() -> ConversationHandler:
 
 def build_admin_panel_handler() -> ConversationHandler:
     return ConversationHandler(
-        entry_points=[CommandHandler(["admin", "админ"], admin_panel)],
+        entry_points=[CommandHandler("admin", admin_panel)],
         states={
             MAIN_MENU: [
                 CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:"),
