@@ -442,7 +442,7 @@ def build_upload_gif_handler() -> ConversationHandler:
         entry_points=[CommandHandler("upload_gif", upload_gif_start)],
         states={
             AWAIT_GIF: [
-                MessageHandler(filters.ANIMATION | filters.VIDEO | filters.Document, upload_gif_receive),
+                MessageHandler(filters.ANIMATION | filters.VIDEO | filters.Document.ALL, upload_gif_receive),
                 CallbackQueryHandler(upload_gif_confirm, pattern=r"^gif_confirm:"),
             ],
         },
