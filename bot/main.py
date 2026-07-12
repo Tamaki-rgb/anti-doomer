@@ -7,8 +7,8 @@ from telegram.ext import (
 from bot.config import BOT_TOKEN
 from bot.handlers.registration import build_registration_handler, switch_guild, switch_guild_callback
 from bot.handlers.quest import build_quest_handler, build_quest_result_handler, handle_vote, my_quests, menu_new_quest_callback, handle_support_cheer
-from bot.handlers.profile import show_profile, show_leaderboard, show_history, show_help, show_members, show_stats
-from bot.handlers.guild import on_bot_added_to_group, register_guild_command, join_guild_command
+from bot.handlers.profile import show_profile, show_leaderboard, show_history, show_help, show_members, show_stats, open_profile_callback
+from bot.handlers.guild import on_bot_added_to_group, register_guild_command, join_guild_command, show_join_guild_intro
 from bot.handlers.settings import build_settings_handler
 from bot.handlers.admin import (
     admin_panel, grant_premium, revoke_premium, grant_guild_premium_cmd,
@@ -40,6 +40,8 @@ def main() -> None:
     app.add_handler(build_admin_panel_handler())
 
     app.add_handler(CallbackQueryHandler(handle_vote,           pattern=r"^vote_(yes|no):\d+$"))
+    app.add_handler(CallbackQueryHandler(show_join_guild_intro,  pattern=r"^join_guild_intro$"))
+    app.add_handler(CallbackQueryHandler(open_profile_callback,  pattern=r"^open_profile$"))
     app.add_handler(CallbackQueryHandler(admin_menu_callback,     pattern=r"^admin:"))
     app.add_handler(CallbackQueryHandler(handle_support_cheer,  pattern=r"^support_cheer:\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(menu_new_quest_callback,pattern=r"^menu:new_quest$"))

@@ -1,5 +1,5 @@
 from datetime import datetime
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes
 from db.session import get_session
 from bot.services import user_service, guild_service
@@ -16,10 +16,23 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
-            await update.message.reply_text(
-                get_locale("ru").NOT_REGISTERED, parse_mode="Markdown")
+            target_message = update.message or (update.callback_query.message if update.callback_query else None)
+            if target_message:
+                await target_message.reply_text(get_locale("ru").NOT_REGISTERED, parse_mode="Markdown")
             return
-        t            = get_locale(user.language_code)
+
+        restored = user_service.ensure_active_guild(db, user)
+        if not restored:
+            t = get_locale(user.language_code)
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton(t.JOIN_GUILD_BUTTON, callback_data="join_guild_intro")],
+            ])
+            target_message = update.message or (update.callback_query.message if update.callback_query else None)
+            if target_message:
+                await target_message.reply_text(t.JOIN_GUILD_INSTRUCTIONS, parse_mode="Markdown", reply_markup=keyboard)
+            return
+
+        t = get_locale(user.language_code)
         achievements = get_user_achievements(db, user.id)
 
         role_line = ""
@@ -87,12 +100,23 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         f"{ach_line}"
     )
 
+    target_message = update.message or (update.callback_query.message if update.callback_query else None)
+    if not target_message:
+        return
+
     if active_card_info:
-        await update.message.reply_photo(
+        await target_message.reply_photo(
             photo=active_card_info.image_file_id,
             caption=text, parse_mode="Markdown")
     else:
-        await update.message.reply_text(text, parse_mode="Markdown")
+        await target_message.reply_text(text, parse_mode="Markdown")
+
+
+async def open_profile_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if query:
+        await query.answer()
+    await show_profile(update, context)
 
 
 async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

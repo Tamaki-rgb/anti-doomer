@@ -49,6 +49,29 @@ def set_active_guild(db: Session, user: User, guild_id: int) -> User:
     return user
 
 
+def ensure_active_guild(db: Session, user: User) -> bool:
+    if user.active_guild_id is not None:
+        return True
+
+    memberships = (
+        db.query(Membership)
+        .filter(Membership.user_id == user.id)
+        .order_by(Membership.id.desc())
+        .all()
+    )
+    if not memberships:
+        return False
+
+    chosen_guild_id = memberships[0].guild_id
+    if len(memberships) > 1:
+        chosen_guild_id = memberships[0].guild_id
+
+    user.active_guild_id = chosen_guild_id
+    db.commit()
+    db.refresh(user)
+    return True
+
+
 def get_user_guilds(db: Session, user: User) -> list:
     return db.query(Membership).filter(Membership.user_id == user.id).all()
 

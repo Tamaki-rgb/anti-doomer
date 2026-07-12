@@ -1,8 +1,33 @@
-from telegram import Update
+from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, CommandHandler
 from db.session import get_session
 from bot.services import guild_service, user_service
-from bot.locales import ru as default_t
+from bot.locales import ru as default_t, get_locale
+
+
+async def show_join_guild_intro(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    if query:
+        await query.answer()
+        target_message = query.message
+    else:
+        target_message = update.message
+
+    t = get_locale("ru")
+    if getattr(update, "effective_user", None):
+        db = get_session()
+        try:
+            user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+            if user:
+                t = get_locale(user.language_code)
+        finally:
+            db.close()
+
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton(t.JOIN_GUILD_BUTTON, callback_data="join_guild_intro")],
+    ])
+    if target_message:
+        await target_message.reply_text(t.JOIN_GUILD_INSTRUCTIONS, parse_mode="Markdown", reply_markup=keyboard)
 
 
 async def on_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -104,6 +129,16 @@ async def join_guild_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await update.message.reply_text(
         f"⚔️ *{hero_name}* вступил в гильдию «{guild_title}»! ✅",
         parse_mode="Markdown")
+
+    t = get_locale(user.language_code)
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton(t.OPEN_PROFILE_BUTTON, callback_data="open_profile")],
+    ])
+    await context.bot.send_message(
+        chat_id=update.effective_user.id,
+        text=t.WELCOME_TO_GUILD_MESSAGE,
+        parse_mode="Markdown",
+        reply_markup=keyboard)
 
     await context.bot.send_message(
         chat_id=guild_chat,
