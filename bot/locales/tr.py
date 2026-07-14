@@ -60,6 +60,11 @@ QUEST_SENT_FOR_REVIEW = "📋 *Kanıt lonca incelemesine gönderildi!*\n\nÜyele
 QUEST_COMPLETED_PRIVATE = "🏆 *Tebrikler, {hero_name}!*\n\n*«{quest_title}»* onaylandı!\n\n✨ +{points} itibar | +{xp} XP\n🔥 Seri: {streak} gün\n📊 Seviye: {level} — _{level_name}_"
 QUEST_FAILED_PRIVATE = "💪 *Bu sefer olmadı.*\n\nHer başarısızlık seni daha güçlü yapar. Hazır mısın?"
 QUEST_REJECTED_PRIVATE = "❌ *Görev lonca tarafından reddedildi.*\n\nVazgeçme — tekrar dene!"
+
+# Ödül bildirimleri
+REWARD_SINGLE_TITLE = "🎉 Yeni ödül!\n\n🏆 Unvan:\n{title_name}\n\nSeçmek için:\n/my_titles"
+REWARD_SINGLE_CARD = "🎉 Yeni ödül!\n\n🛡 Yeni kart:\n{card_name}\n\nSeçmek için:\n/my_cards"
+REWARD_MULTIPLE = "🎉 Yeni ödüller aldın!\n\n{items}\n\nEnvanteri aç:\n/my_titles\n/my_cards"
 INVALID_DATE_FORMAT = "❌ Yanlış format. Dene: `GG.AA.YYYY SS:DD`"
 DEADLINE_IN_PAST = "❌ Son tarih geçmişte olamaz."
 NO_ACTIVE_QUESTS = "📭 *Aktif görev yok.*\n\nHemen başlamak için «📜 Yeni Görev»e bas!"

@@ -60,6 +60,11 @@ QUEST_SENT_FOR_REVIEW = "📋 *Proof sent for guild review!*\n\nMembers will vot
 QUEST_COMPLETED_PRIVATE = "🏆 *Congratulations, {hero_name}!*\n\nQuest *«{quest_title}»* confirmed!\n\n✨ +{points} rep | +{xp} XP\n🔥 Streak: {streak} days\n📊 Level: {level} — _{level_name}_"
 QUEST_FAILED_PRIVATE = "💪 *Quest not conquered this time.*\n\nEvery failure makes you wiser. Ready for the next one?"
 QUEST_REJECTED_PRIVATE = "❌ *Quest rejected by the guild.*\n\nDon't give up — try again!"
+
+# Reward notifications
+REWARD_SINGLE_TITLE = "🎉 New reward!\n\n🏆 Title:\n{title_name}\n\nYou can select it with:\n/my_titles"
+REWARD_SINGLE_CARD = "🎉 New reward!\n\n🛡 New card:\n{card_name}\n\nYou can select it with:\n/my_cards"
+REWARD_MULTIPLE = "🎉 You received new rewards!\n\n{items}\n\nOpen inventory:\n/my_titles\n/my_cards"
 INVALID_DATE_FORMAT = "❌ Wrong format. Try: `DD.MM.YYYY HH:MM`"
 DEADLINE_IN_PAST = "❌ Deadline cannot be in the past."
 NO_ACTIVE_QUESTS = "📭 *No active quests.*\n\nTap «📜 New Quest» to start!"

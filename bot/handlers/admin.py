@@ -13,6 +13,7 @@ from telegram.ext import (
 )
 from db.session import get_session
 from bot.services import user_service, guild_service
+from bot.locales import get_locale
 from bot.services.title_service import (
     grant_title, grant_card, add_title_to_catalog, add_card_to_catalog,
     get_title_catalog, get_card_catalog, get_title_info, get_card_info,
@@ -357,6 +358,16 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             await query.message.reply_text(f"⚠️ У {target_user.hero_name} уже есть этот титул.")
         else:
             await query.message.reply_text(f"✅ {target_user.hero_name} получил титул «{title_info.name}»!")
+            # Уведомляем пользователя о новом титуле
+            try:
+                t = get_locale(target_user.language_code)
+                await context.bot.send_message(
+                    chat_id=target_user.telegram_user_id,
+                    text=t.REWARD_SINGLE_TITLE.format(title_name=title_info.name),
+                    parse_mode="Markdown",
+                )
+            except Exception:
+                pass
         await _show_admin_menu(update, context)
         return MAIN_MENU
 
@@ -383,6 +394,17 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
             await query.message.reply_text(f"⚠️ У {target_user.hero_name} уже есть эта карточка.")
         else:
             await query.message.reply_text(f"✅ {target_user.hero_name} получил карточку «{card_info.name}»!")
+            # Уведомляем пользователя о новой карточке
+            try:
+                t = get_locale(target_user.language_code)
+                await context.bot.send_photo(
+                    chat_id=target_user.telegram_user_id,
+                    photo=card_info.image_file_id,
+                    caption=t.REWARD_SINGLE_CARD.format(card_name=card_info.name),
+                    parse_mode="Markdown",
+                )
+            except Exception:
+                pass
         await _show_admin_menu(update, context)
         return MAIN_MENU
 
@@ -403,7 +425,7 @@ async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     action = context.user_data.get("admin_action")
 
     if action == "grant_title" or action == "grant_card" or action.startswith("grant_premium"):
-        if not text.isdigit():
+        if not text.lstrip("-").isdigit():
             await update.message.reply_text("❌ Нужен Telegram ID в формате числа.")
             await _show_admin_menu(update, context)
             return MAIN_MENU

@@ -45,6 +45,11 @@ QUEST_SENT_FOR_REVIEW="📋 *Дәлел жіберілді!*"
 QUEST_COMPLETED_PRIVATE="🏆 *Құттықтаймын, {hero_name}!*\n\n*«{quest_title}»*\n+{points} | +{xp} XP | 🔥{streak}к | Дең.{level}"
 QUEST_FAILED_PRIVATE="💪 *Бұл жолы болмады.* Дайынсың ба?"
 QUEST_REJECTED_PRIVATE="❌ *Қабылданбады.* Тастама!"
+
+# Жүлделер туралы хабарламалар
+REWARD_SINGLE_TITLE = "🎉 Жаңа жүлде!\n\n🏆 Тақырып:\n{title_name}\n\nОны таңдау үшін:\n/my_titles"
+REWARD_SINGLE_CARD = "🎉 Жаңа жүлде!\n\n🛡 Жаңа карточка:\n{card_name}\n\nОны таңдау үшін:\n/my_cards"
+REWARD_MULTIPLE = "🎉 Сіз жаңа жүлделер алдыңыз!\n\n{items}\n\nИнвентарьды ашу:\n/my_titles\n/my_cards"
 INVALID_DATE_FORMAT="❌ Қате. Мысалы: `3д` немесе `12ч`"
 DEADLINE_IN_PAST="❌ Мерзім өткен уақытта болуы мүмкін емес."
 NO_ACTIVE_QUESTS="📭 *Белсенді тапсырма жоқ.*\n\n«📜 Жаңа тапсырма» басыңдар!"

@@ -45,6 +45,11 @@ QUEST_SENT_FOR_REVIEW="📋 *¡Prueba enviada!*"
 QUEST_COMPLETED_PRIVATE="🏆 *¡Felicidades, {hero_name}!*\n\n*«{quest_title}»*\n+{points} | +{xp} XP | 🔥{streak}d | Nv.{level}"
 QUEST_FAILED_PRIVATE="💪 *Esta vez no.* ¿Listo para el siguiente?"
 QUEST_REJECTED_PRIVATE="❌ *Rechazada.* ¡No te rindas!"
+
+# Notificaciones de recompensas
+REWARD_SINGLE_TITLE = "🎉 ¡Nueva recompensa!\n\n🏆 Título:\n{title_name}\n\nPuedes seleccionarlo con:\n/my_titles"
+REWARD_SINGLE_CARD = "🎉 ¡Nueva recompensa!\n\n🛡 Nueva carta:\n{card_name}\n\nPuedes seleccionarla con:\n/my_cards"
+REWARD_MULTIPLE = "🎉 ¡Has recibido nuevas recompensas!\n\n{items}\n\nAbrir inventario:\n/my_titles\n/my_cards"
 INVALID_DATE_FORMAT="❌ Error. Ej: `3d` o `12h`"
 DEADLINE_IN_PAST="❌ El plazo no puede estar en el pasado."
 NO_ACTIVE_QUESTS="📭 *Sin misiones activas.*\n\n¡Toca «📜 Nueva Misión»!"

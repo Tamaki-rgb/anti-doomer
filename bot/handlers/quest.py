@@ -596,24 +596,71 @@ async def handle_vote(
     )
 
     # Новые титулы
-    for title_info in rewards["titles"]:
-        await context.bot.send_message(
-            chat_id=author_tg_id,
-            text=f"🎖 *Новый титул!*\n\n*«{title_info['name']}»*\n\nВыбери активным: /my_titles",
-            parse_mode="Markdown",
-        )
-        await context.bot.send_message(
-            chat_id=guild_chat,
-            text=f"🎖 *{author_name}* получил титул «{title_info['name']}»!",
-            parse_mode="Markdown",
-        )
+    # Собираем уведомления об автонаградах и отправляем одним сообщением
+    titles = [t["name"] for t in rewards.get("titles", [])]
+    cards  = [c["name"] for c in rewards.get("cards", [])]
 
-    # Новые карточки
-    for card_info in rewards["cards"]:
+    total_new = len(titles) + len(cards)
+    try:
+        t_locale = get_locale(author.language_code)
+        # Один титул
+        if len(titles) == 1 and len(cards) == 0:
+            await context.bot.send_message(
+                chat_id=author_tg_id,
+                text=t_locale.REWARD_SINGLE_TITLE.format(title_name=titles[0]),
+                parse_mode="Markdown",
+            )
+        # Одна карточка
+        elif len(cards) == 1 and len(titles) == 0:
+            # отправляем фото карточки если есть file_id
+            file_id = rewards.get("cards", [])[0].get("file_id")
+            if file_id:
+                await context.bot.send_photo(
+                    chat_id=author_tg_id,
+                    photo=file_id,
+                    caption=t_locale.REWARD_SINGLE_CARD.format(card_name=cards[0]),
+                    parse_mode="Markdown",
+                )
+            else:
+                await context.bot.send_message(
+                    chat_id=author_tg_id,
+                    text=t_locale.REWARD_SINGLE_CARD.format(card_name=cards[0]),
+                    parse_mode="Markdown",
+                )
+        # Несколько наград — единое сообщение
+        elif total_new > 0:
+            items = []
+            for name in titles:
+                items.append(f"🏆 {name}")
+            for name in cards:
+                items.append(f"🛡 {name}")
+            items_text = "\n".join(items)
+            await context.bot.send_message(
+                chat_id=author_tg_id,
+                text=t_locale.REWARD_MULTIPLE.format(items=items_text),
+                parse_mode="Markdown",
+            )
+    except Exception:
+        # Не критично — продолжаем
+        pass
+
+    # Анонс в группу о полученных титулах
+    for title_info in rewards.get("titles", []):
+        try:
+            await context.bot.send_message(
+                chat_id=guild_chat,
+                text=f"🎖 *{author_name}* получил титул «{title_info['name']}»!",
+                parse_mode="Markdown",
+            )
+        except Exception:
+            pass
+
+    # Лидерборд — топ-3 карточки (фото уже отправляли выше при необходимости)
+    for lb in lb_rewards:
         await context.bot.send_photo(
-            chat_id=author_tg_id,
-            photo=card_info["file_id"],
-            caption=f"🎴 *Новая карточка «{card_info['name']}»!*\n\nВыбери активной: /my_cards",
+            chat_id=lb["telegram_user_id"],
+            photo=lb["file_id"],
+            caption=f"🎴 *Карточка «{lb['name']}»* за топ-3 гильдии!",
             parse_mode="Markdown",
         )
 
