@@ -1,5 +1,6 @@
 import logging
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -7,12 +8,29 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from db.session import get_session
 from bot.services import quest_service, user_service, guild_service
 from bot.locales import get_locale
+from bot.config import TIMEZONE
 
 logger = logging.getLogger(__name__)
 
 
 def get_scheduler_timezone():
-    return datetime.now().astimezone().tzinfo
+    """
+    Явная таймзона из конфига (bot.config.TIMEZONE / ENV TIMEZONE).
+    Раньше здесь бралась таймзона ОС на момент старта процесса
+    (datetime.now().astimezone().tzinfo) — в Docker-контейнере это
+    почти всегда UTC, из-за чего cron "hour=9" фактически срабатывал
+    в 9:00 UTC, т.е. в 14:00 по Алматы (UTC+5). Если указать
+    некорректное имя таймзоны в ENV — падаем с понятной ошибкой
+    при старте, а не тихо уезжаем на UTC.
+    """
+    try:
+        return ZoneInfo(TIMEZONE)
+    except Exception as e:
+        raise RuntimeError(
+            f"Некорректная таймзона TIMEZONE={TIMEZONE!r}. "
+            f"Ожидается имя из базы IANA, например 'Asia/Almaty' "
+            f"или 'Europe/Moscow'. Исходная ошибка: {e}"
+        ) from e
 
 
 async def check_deadlines(app: Application) -> None:
@@ -119,6 +137,47 @@ async def send_weekly_report(app: Application) -> None:
         db.close()
 
 
+async def check_premium_expiry(app: Application) -> None:
+    """
+    Раз в день:
+    1) напоминает пользователям, у которых личный Premium истекает
+       в течение ближайших 3 дней (и ещё не предупреждали);
+    2) автоматически снимает Premium (is_premium=False) у тех, у кого
+       срок уже истёк, и уведомляет об этом.
+    """
+    db = get_session()
+    try:
+        expiring = user_service.get_expiring_premium_users(db, within_days=3)
+        for user in expiring:
+            t = get_locale(user.language_code)
+            until_str = user.premium_until.strftime("%d.%m.%Y")
+            try:
+                await app.bot.send_message(
+                    chat_id=user.telegram_user_id,
+                    text=t.PERSONAL_PREMIUM_EXPIRING_SOON.format(until=until_str),
+                    parse_mode="Markdown",
+                )
+                user_service.mark_premium_expiry_notified(db, user)
+            except Exception as e:
+                logger.warning(f"Premium expiry warning error {user.telegram_user_id}: {e}")
+
+        expired = user_service.get_expired_premium_users(db)
+        for user in expired:
+            t = get_locale(user.language_code)
+            telegram_user_id = user.telegram_user_id
+            user_service.revoke_personal_premium(db, user)
+            try:
+                await app.bot.send_message(
+                    chat_id=telegram_user_id,
+                    text=t.PERSONAL_PREMIUM_EXPIRED,
+                    parse_mode="Markdown",
+                )
+            except Exception as e:
+                logger.warning(f"Premium expired notify error {telegram_user_id}: {e}")
+    finally:
+        db.close()
+
+
 async def send_inactive_reminder(app: Application) -> None:
     db = get_session()
     try:
@@ -154,6 +213,7 @@ def start_scheduler(app: Application) -> AsyncIOScheduler:
     scheduler.add_job(send_daily_checkin,    "cron", hour=9,  minute=0, args=[app], id="daily_checkin")
     scheduler.add_job(send_weekly_report,    "cron", day_of_week="mon", hour=10, minute=0, args=[app], id="weekly_report")
     scheduler.add_job(send_inactive_reminder,"cron", hour=18, minute=0, args=[app], id="inactive_reminder")
+    scheduler.add_job(check_premium_expiry,  "cron", hour=10, minute=30, args=[app], id="premium_expiry_checker")
     scheduler.start()
     logger.info("Планировщик V3 запущен.")
     return scheduler

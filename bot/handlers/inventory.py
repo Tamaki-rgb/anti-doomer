@@ -26,15 +26,12 @@ async def my_titles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
-            await update.message.reply_text("Напиши /start для регистрации.")
+            await update.message.reply_text(get_locale("en").INV_NOT_REGISTERED_SHORT)
             return
+        t = get_locale(user.language_code)
         titles = get_user_titles(db, user.id)
         if not titles:
-            await update.message.reply_text(
-                "🎖 *Твоя коллекция титулов пуста.*\n\n"
-                "Титулы выдаются за участие в ивентах и конкурсах гильдии.",
-                parse_mode="Markdown",
-            )
+            await update.message.reply_text(t.INV_TITLES_EMPTY, parse_mode="Markdown")
             return
         title_infos = []
         for ut in titles:
@@ -43,7 +40,7 @@ async def my_titles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     finally:
         db.close()
 
-    text = "🎖 *Твои титулы:*\n\n"
+    text = t.INV_MY_TITLES_HEADER
     buttons = []
     for ut, info in title_infos:
         name = info.name if info else ut.title_code
@@ -51,7 +48,7 @@ async def my_titles(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         text += f"{'✅' if ut.is_active else '▸'} *{name}*{active_mark}\n"
         if not ut.is_active:
             buttons.append([InlineKeyboardButton(
-                f"Выбрать «{name}»",
+                t.INV_SELECT_BTN.format(name=name),
                 callback_data=f"set_title:{ut.title_code}"
             )])
 
@@ -71,6 +68,7 @@ async def set_title_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
         if not user:
             return
+        t = get_locale(user.language_code)
         result = set_active_title(db, user.id, title_code)
         info   = get_title_info(db, title_code)
         name   = info.name if info else title_code
@@ -79,9 +77,9 @@ async def set_title_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     if result:
         await query.edit_message_text(
-            f"✅ Активный титул: *«{name}»*", parse_mode="Markdown")
+            t.INV_TITLE_SET.format(name=name), parse_mode="Markdown")
     else:
-        await query.edit_message_text("❌ Титул не найден.")
+        await query.edit_message_text(t.INV_TITLE_NOT_FOUND)
 
 
 # ── /my_cards ────────────────────────────────────────────────
@@ -91,15 +89,12 @@ async def my_cards(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
-            await update.message.reply_text("Напиши /start для регистрации.")
+            await update.message.reply_text(get_locale("en").INV_NOT_REGISTERED_SHORT)
             return
+        t = get_locale(user.language_code)
         cards = get_user_cards(db, user.id)
         if not cards:
-            await update.message.reply_text(
-                "🎴 *Твоя коллекция карточек пуста.*\n\n"
-                "Карточки выдаются за участие в ивентах гильдии.",
-                parse_mode="Markdown",
-            )
+            await update.message.reply_text(t.INV_CARDS_EMPTY, parse_mode="Markdown")
             return
         card_infos = []
         for uc in cards:
@@ -108,14 +103,14 @@ async def my_cards(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     finally:
         db.close()
 
-    text = "🎴 *Твои карточки:*\n\n"
+    text = t.INV_MY_CARDS_HEADER
     buttons = []
     for uc, info in card_infos:
         name = info.name if info else uc.card_code
         text += f"{'✅' if uc.is_active else '▸'} *{name}*\n"
         if not uc.is_active:
             buttons.append([InlineKeyboardButton(
-                f"Выбрать «{name}»",
+                t.INV_SELECT_BTN.format(name=name),
                 callback_data=f"set_card:{uc.card_code}"
             )])
 
@@ -135,6 +130,7 @@ async def set_card_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
         if not user:
             return
+        t = get_locale(user.language_code)
         result = set_active_card(db, user.id, card_code)
         info   = get_card_info(db, card_code)
         name   = info.name if info else card_code
@@ -143,9 +139,9 @@ async def set_card_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
     if result:
         await query.edit_message_text(
-            f"✅ Активная карточка: *«{name}»*", parse_mode="Markdown")
+            t.INV_CARD_SET.format(name=name), parse_mode="Markdown")
     else:
-        await query.edit_message_text("❌ Карточка не найдена.")
+        await query.edit_message_text(t.INV_CARD_NOT_FOUND)
 
 
 # ── /set_emoji — кастомный emoji для Premium ─────────────────
@@ -156,10 +152,10 @@ async def set_emoji(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
             return
-        if not user.is_premium:
+        t = get_locale(user.language_code)
+        if not user_service.is_personal_premium_active(user):
             await update.message.reply_text(
-                "👑 Кастомный emoji доступен только с *Личным Premium*.\n\n"
-                "Нажми «💎 Поддержать» чтобы узнать подробнее.",
+                t.INV_EMOJI_PREMIUM_REQUIRED.format(support_btn=t.MENU_SUPPORT),
                 parse_mode="Markdown",
             )
             return
@@ -171,8 +167,7 @@ async def set_emoji(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         for i in range(0, len(ALLOWED_EMOJI), 5)
     ]
     await update.message.reply_text(
-        "⚔️ *Выбери свой кастомный emoji:*\n\n"
-        "Он будет отображаться рядом с твоим именем в профиле и лидерборде.",
+        t.INV_EMOJI_PROMPT,
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(buttons),
     )
@@ -183,14 +178,21 @@ async def set_emoji_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.answer()
     emoji = query.data.split(":")[1]
 
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     if emoji not in ALLOWED_EMOJI:
-        await query.answer("❌ Недопустимый emoji.", show_alert=True)
+        await query.answer(t.INV_EMOJI_INVALID, show_alert=True)
         return
 
     db = get_session()
     try:
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
-        if not user or not user.is_premium:
+        if not user or not user_service.is_personal_premium_active(user):
             return
         user.custom_emoji = emoji
         db.commit()
@@ -198,7 +200,7 @@ async def set_emoji_callback(update: Update, context: ContextTypes.DEFAULT_TYPE)
         db.close()
 
     await query.edit_message_text(
-        f"✅ Твой кастомный emoji: *{emoji}*", parse_mode="Markdown")
+        t.INV_EMOJI_SET.format(emoji=emoji), parse_mode="Markdown")
 
 
 # ── /set_note — личная заметка для Premium ───────────────────
@@ -209,17 +211,20 @@ async def set_note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
             return
-        if not user.is_premium:
+        t = get_locale(user.language_code)
+        if not user_service.is_personal_premium_active(user):
             await update.message.reply_text(
-                "👑 Личная заметка доступна только с *Личным Premium*.",
-                parse_mode="Markdown",
-            )
+                t.INV_NOTE_PREMIUM_REQUIRED, parse_mode="Markdown")
             return
     finally:
         db.close()
 
     if context.args:
-        note = " ".join(context.args)[:60]
+        note = " ".join(context.args).strip()[:60]
+        if not note:
+            await update.message.reply_text(
+                t.INV_NOTE_EMPTY_ERROR, parse_mode="Markdown")
+            return
         db = get_session()
         try:
             user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
@@ -228,10 +233,6 @@ async def set_note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         finally:
             db.close()
         await update.message.reply_text(
-            f"✅ Личная заметка сохранена:\n_{note}_", parse_mode="Markdown")
+            t.INV_NOTE_SAVED.format(note=note), parse_mode="Markdown")
     else:
-        await update.message.reply_text(
-            "📝 Напиши заметку после команды:\n"
-            "`/set_note Твой девиз здесь` (до 60 символов)",
-            parse_mode="Markdown",
-        )
+        await update.message.reply_text(t.INV_NOTE_PROMPT, parse_mode="Markdown")

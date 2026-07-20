@@ -133,15 +133,15 @@ QUEST_CREATED = "✅ *Квест принят!*\n\n*«{quest_title}»*\n⚔️ {
 QUEST_DEADLINE_NOTIFICATION = "⏳ *Время испытания подошло к концу.*\n\nКвест: *«{quest_title}»*\n\nАвантюрист, доложите о результатах!"
 QUEST_REMINDER_24H = "⏰ *Напоминание!*\n\nДо дедлайна квеста *«{quest_title}»* остался *1 день*.\n\nТы справишься! 💪"
 QUEST_REMINDER_1H = "⚡ *Последний час!*\n\nКвест *«{quest_title}»* заканчивается через *1 час*.\n\nДавай, у тебя есть время! 🔥"
-ASK_PROOF = "📸 Отлично! Отправь доказательство:\n— текстовый отчёт\n— фотографию\n— документ/файл"
+ASK_PROOF = "📸 Отлично! Отправь доказательство:\n— текстовый отчёт\n— фотографию (до 10 МБ)\n— видео (до 50 МБ)\n— документ/файл (до 20 МБ)"
 QUEST_SENT_FOR_REVIEW = "📋 *Доказательство отправлено на проверку гильдии!*\n\nУчастники проголосуют за подтверждение квеста."
 QUEST_COMPLETED_PRIVATE = "🏆 *Поздравляю, {hero_name}!*\n\nКвест *«{quest_title}»* подтверждён!\n\n✨ +{points} репутации | +{xp} XP\n🔥 Стрик: {streak} дней\n📊 Уровень: {level} — _{level_name}_"
 QUEST_FAILED_PRIVATE = "💪 *Квест не покорился на этот раз.*\n\nЭто нормально — каждый провал делает тебя мудрее.\nГотов к следующему испытанию?"
 QUEST_REJECTED_PRIVATE = "❌ *Квест отклонён гильдией.*\n\nНе сдавайся — попробуй снова!"
 
 # Уведомления о наградах
-REWARD_SINGLE_TITLE = "🎉 Новая награда!\n\n🏆 Титул:\n{title_name}\n\nТеперь его можно выбрать командой\n/my_titles"
-REWARD_SINGLE_CARD = "🎉 Новая награда!\n\n🛡 Новая карточка:\n{card_name}\n\nТеперь её можно выбрать командой\n/my_cards"
+REWARD_SINGLE_TITLE = "🎉 Новая награда!\n\n🏆 Титул:\n{title_name}{description_line}\n\nТеперь его можно выбрать командой\n/my_titles"
+REWARD_SINGLE_CARD = "🎉 Новая награда!\n\n🛡 Новая карточка:\n{card_name}{description_line}\n\nТеперь её можно выбрать командой\n/my_cards"
 REWARD_MULTIPLE = "🎉 Ты получил новые награды!\n\n{items}\n\nОткрыть инвентарь:\n/my_titles\n/my_cards"
 INVALID_DATE_FORMAT = "❌ Неверный формат. Попробуй: `ДД.ММ.ГГГГ ЧЧ:ММ`"
 DEADLINE_IN_PAST = "❌ Дедлайн не может быть в прошлом."
@@ -155,17 +155,18 @@ PROFILE_TEXT = """\
 👤 *Профиль авантюриста*
 
 🗡 Герой: *{hero_name}*
-🎯 Цель: _{main_goal}_
+🎯 Цель: _{main_goal}_{extra_lines}
 
 ⭐ Уровень: {level} — _{level_name}_
 ✨ XP: {xp}
 📊 Репутация: {reputation}
-🎖 Титул: _{title}_
+🎖 Статус: _{title}_
 
 🔥 Стрик: {current_streak} дней (рекорд: {best_streak})
 
 ✅ Завершено: {quests_done}
 ❌ Провалено: {quests_failed}
+📅 В гильдии с: {reg_date}
 
 {achievements_line}\
 """
@@ -293,42 +294,11 @@ DONATE_MENU = """\
 Выбери способ поддержки:\
 """
 
-DONATE_PREMIUM_INFO = """\
-👑 *Премиум-статус*
-
-Что входит:
-— Уникальный титул «👑 Покровитель»
-— Приоритет в лидерборде
-— Специальный значок в профиле
-— Наша вечная благодарность
-
-Стоимость: *{price} ⭐ Telegram Stars*\
-"""
-
-DONATE_COFFEE_INFO = """\
-☕ *Купить авторам кофе*
-
-Мы создаём Anti-Doomer в свободное время.
-Твоя поддержка помогает нам двигаться вперёд!
-
-💳 Номер карты для перевода:
-`{card_number}`
-
-Любая сумма — огромная мотивация для нас. Спасибо! 🙏\
-"""
-
 DONATE_THANKS = """\
 🙏 *Огромное спасибо, {hero_name}!*
 
 Ты поддержал Anti-Doomer.
 Гильдия не забудет этого подвига!\
-"""
-
-PREMIUM_ACTIVATED = """\
-👑 *Премиум активирован!*
-
-Ты теперь *Покровитель гильдии*.
-Специальный значок добавлен в твой профиль.\
 """
 
 # ──────────────────────────────────────────
@@ -389,11 +359,13 @@ ERROR_GENERIC = "⚠️ Что-то пошло не так. Попробуй е�
 DONATE_PERSONAL_PREMIUM_INFO = """\
 👑 *Личный Премиум*
 
-Что получаешь навсегда:
+Что получаешь на {days} дней:
 — Значок 👑 рядом с именем в лидерборде
 — Уникальный титул «Покровитель»
 — Приоритетная строка в истории гильдии
 — Наша вечная благодарность
+
+По истечении срока Premium можно продлить повторной покупкой.
 
 Стоимость: *{price} ⭐ Telegram Stars*\
 """
@@ -424,8 +396,22 @@ DONATE_COFFEE_INFO = """\
 PERSONAL_PREMIUM_ACTIVATED = """\
 👑 *Личный Премиум активирован!*
 
-Ты теперь *Покровитель гильдии*.
+Ты теперь *Покровитель гильдии* до *{until}*.
 Значок 👑 появится рядом с твоим именем.\
+"""
+
+PERSONAL_PREMIUM_EXPIRING_SOON = """\
+⏳ *Твой личный Premium скоро закончится!*
+
+Действует до *{until}*.
+Продли его в меню «💎 Поддержать», чтобы не потерять кастомный emoji, заметку и значок.\
+"""
+
+PERSONAL_PREMIUM_EXPIRED = """\
+👑 *Твой личный Premium истёк.*
+
+Кастомный emoji и заметка временно скрыты.
+Продли Premium в меню «💎 Поддержать», чтобы вернуть их.\
 """
 
 GUILD_PREMIUM_ACTIVATED = """\
@@ -460,3 +446,204 @@ ROLE_ICONS = {
     "ADMIN":  "🛡",
     "MEMBER": "⚔️",
 }
+
+# ── Лимиты доказательств квеста ───────────────────────────────
+PROOF_TOO_LARGE = "❌ Файл слишком большой (лимит: {limit_mb} МБ для {kind}).\n\nОтправь файл меньшего размера или текстовый отчёт."
+PROOF_KIND_PHOTO = "фото"
+PROOF_KIND_VIDEO = "видео"
+PROOF_KIND_DOCUMENT = "документов"
+
+# ── Кнопки главного меню (Reply-клавиатура) ─────────────────────
+MENU_NEW_QUEST     = "📜 Новый квест"
+MENU_MY_QUESTS     = "🗡 Мои квесты"
+MENU_LEADERBOARD   = "🏆 Лидеры"
+MENU_HISTORY       = "📖 История гильдии"
+MENU_PROFILE       = "👤 Профиль"
+MENU_STATS         = "📈 Статистика"
+MENU_SUPPORT       = "💎 Поддержать"
+MENU_HELP          = "❓ Помощь"
+MENU_SWITCH_GUILD  = "⚔️ Сменить гильдию"
+MENU_SETTINGS      = "⚙️ Настройки"
+
+# ── Регистрация: доп. сообщения ─────────────────────────────────
+ALREADY_REGISTERED   = "⚔️ Ты уже зарегистрирован, *{hero_name}*!\n\nИспользуй меню ниже."
+REGISTRATION_ERROR   = "⚠️ Ошибка при регистрации. Попробуй /start снова.\n\n_{error}_"
+JOIN_GUILD_ERROR     = "⚠️ Ошибка при вступлении. Попробуй /start снова.\n\n_{error}_"
+REGISTRATION_CANCELLED = "Регистрация отменена. Напиши /start"
+
+# ── Настройки ─────────────────────────────────────────────────
+SETTINGS_BTN_NAME     = "✏️ Изменить имя героя"
+SETTINGS_BTN_GOAL      = "🎯 Изменить главную цель"
+SETTINGS_BTN_LANG      = "🌍 Изменить язык"
+SETTINGS_BTN_CLOSE     = "❌ Закрыть"
+SETTINGS_MENU_TEXT     = "⚙️ *Настройки*\n\n🗡 Герой: *{hero_name}*\n🎯 Цель: _{main_goal}_\n🌍 Язык: {lang_label}\n\nЧто хочешь изменить?"
+SETTINGS_CLOSED        = "✅ Настройки закрыты."
+SETTINGS_ASK_NAME      = "✏️ *Введи новое имя героя:*\n_(или /cancel)_"
+SETTINGS_ASK_GOAL      = "🎯 *Введи новую главную цель:*\n_(или /cancel)_"
+SETTINGS_ASK_LANG      = "🌍 *Выбери язык:*"
+SETTINGS_BACK          = "← Назад"
+SETTINGS_NAME_TOO_LONG = "❌ Максимум 100 символов."
+SETTINGS_GOAL_TOO_LONG = "❌ Максимум 500 символов."
+SETTINGS_NAME_CHANGED  = "✅ Имя изменено:\n*{old_name}* → *{new_name}*"
+SETTINGS_GOAL_CHANGED  = "✅ Цель обновлена:\n🎯 _{new_goal}_"
+SETTINGS_LANG_CHANGED  = "✅ Язык изменён: {lang_label}"
+SETTINGS_CANCELLED     = "❌ Изменения отменены."
+
+PROFILE_ROLE_WORD = "Роль"
+PROFILE_TITLE_WORD = "Титул"
+PROFILE_PATRON_LABEL = "Покровитель Авантюристов"
+
+# ── Статистика ────────────────────────────────────────────────
+STATS_TEXT = "📈 *Моя статистика*\n\n🗡 Герой: *{hero_name}*\n📅 В гильдии с: {reg_date}\n\n⭐ Уровень: {level} — _{level_name}_\n{xp_line}\n📊 Репутация: {reputation}{next_title_line}\n\n🔥 Текущий стрик: {current_streak} дней\n🏆 Рекордный стрик: {best_streak} дней\n\n✅ Выполнено квестов: {quests_done}\n❌ Провалено: {quests_failed}\n📈 Процент успеха: *{rate}%*"
+STATS_XP_LEFT      = "✨ XP: {xp} (до {next_level} ур.: ещё {xp_left} XP)"
+STATS_XP_MAX       = "✨ XP: {xp} (максимальный уровень!)"
+STATS_NEXT_TITLE   = "\n🎖 До «{title}»: ещё {rep_left} очков"
+
+# ── История / состав гильдии ────────────────────────────────────
+HISTORY_HEADER       = "📖 *История гильдии «{guild_title}»*\n\n"
+HISTORY_MEMBERS_WORD = "👥 *Состав:*\n"
+HISTORY_OWNER_LINE   = "  👑 {owner_name} — {owner_label}\n"
+HISTORY_ADMIN_LINE   = "  🛡 {admin_name} — {admin_label}\n"
+HISTORY_MEMBER_COUNT = "  ⚔️ Участников: {count}\n\n"
+LABEL_OWNER          = "Владелец"
+LABEL_ADMIN          = "Администратор"
+NO_OWNER_PLACEHOLDER = "—"
+MEMBERS_HEADER       = "⚔️ *Состав гильдии «{guild_title}»*\n\n"
+
+# ── guild_manage.py: управление гильдией ────────────────────────
+GM_STATS_FORBIDDEN = "🛡 Только владелец и администраторы могут смотреть статистику."
+GM_ONLY_OWNER_PROMOTE = "👑 Только владелец может назначать администраторов."
+GM_ONLY_OWNER_ROLES = "👑 Только владелец может изменять роли."
+GM_PROMOTE_USAGE = "Использование: `/promote Имя_героя`"
+GM_DEMOTE_USAGE = "Использование: `/demote Имя_героя`"
+GM_HERO_NOT_FOUND_IN_GUILD = "❌ Герой *{hero_name}* не найден в гильдии."
+GM_HERO_NOT_FOUND = "❌ Герой *{hero_name}* не найден."
+GM_CANNOT_CHANGE_OWNER = "❌ Нельзя изменить роль владельца."
+GM_CANNOT_DEMOTE = "❌ Можно понизить только Администратора."
+GM_PROMOTED = "🛡 *{hero_name}* теперь Администратор гильдии!"
+GM_DEMOTED = "⚔️ *{hero_name}* теперь Участник гильдии."
+GM_GUILD_INFO_TEXT = "🏰 *Гильдия «{guild_title}»*{premium_line}\n\n👑 Владелец: *{owner_name}*\n👥 Участников: *{member_count}*\n📜 Всего выполнено квестов: *{total_quests}*\n📅 Основана: {created_at}\n\n🏆 *Топ-3:*\n{top3_text}"
+GM_GUILD_PREMIUM_LINE = "\n🏰 *Premium* до {until}"
+GM_TOP3_ROW = "  {medal} {hero_name} — {reputation} очков\n"
+GM_TOP3_EMPTY = "  Пока нет данных"
+GM_STATS_TEXT = "📊 *Статистика гильдии «{guild_title}»*\n_(за последние 7 дней)_\n\n👥 Участников: *{member_count}*\n✅ Выполнено квестов: *{completed_week}*\n❌ Провалено квестов: *{failed_week}*\n🔥 Средний стрик: *{avg_streak} дней*\n\n😴 *Неактивны 3+ дней:*\n{inactive_names}"
+GM_ALL_ACTIVE = "Все активны 🎉"
+GM_UPLOAD_PREMIUM_REQUIRED = "🏰 *Кастомные GIF доступны только с Гильдейским Premium.*\n\nНажми «{support_btn}» чтобы узнать подробнее."
+GM_UPLOAD_USAGE = "Использование:\n`/upload_gif success` — победные GIF\n`/upload_gif fail` — провальные GIF\n`/upload_gif support` — GIF поддержки"
+GM_UPLOAD_TYPE_SUCCESS = "🏆 победные"
+GM_UPLOAD_TYPE_FAIL = "💔 провальные"
+GM_UPLOAD_TYPE_SUPPORT = "💪 поддержки"
+GM_UPLOAD_PROMPT = "📤 *Загрузка {label} GIF*\n\nСейчас загружено: *{count}/{max}*\n\nОтправь любую анимацию Telegram — я покажу превью и спрошу подтверждение.\nИли напиши /cancel чтобы отменить."
+GM_UPLOAD_NOT_ANIMATION = "❌ Это не анимация Telegram. Отправь GIF, встроенную анимацию или короткий mp4-анимацию."
+GM_UPLOAD_CONFIRM_CAPTION = "📎 *{file_name}*\n\nДобавить эту GIF в медиатеку гильдии?"
+GM_UPLOAD_BTN_ADD = "✅ Добавить в медиатеку"
+GM_UPLOAD_BTN_CANCEL = "❌ Отмена"
+GM_UPLOAD_CANCELLED = "❌ Загрузка отменена."
+GM_UPLOAD_LIMIT_REACHED = "❌ Лимит достигнут — максимум {max} GIF на каждый тип."
+GM_UPLOAD_ADDED = "✅ *{file_name}* добавлена в медиатеку гильдии!"
+GM_MYGIFS_FORBIDDEN = "🛡 Медиатека доступна только владельцу и администраторам."
+GM_MYGIFS_PREMIUM_REQUIRED = "🏰 Медиатека доступна только с Гильдейским Premium."
+GM_MYGIFS_HEADER = "🎬 *Медиатека гильдии «{guild_title}»*\n\n"
+GM_MYGIFS_DELETE_HINT = "\nДля удаления: `/delete_gif <id>`"
+GM_DELETE_FORBIDDEN = "🛡 Удалять GIF могут только владелец и администраторы."
+GM_DELETE_USAGE = "Использование: `/delete_gif <id>`\n\nID смотри в `/my_gifs`"
+GM_DELETE_DONE = "✅ GIF удалена."
+GM_DELETE_NOT_FOUND = "❌ GIF не найдена. Проверь ID через `/my_gifs`"
+
+# ── guild.py: регистрация/вступление в группе ────────────────────
+GUILD_CMD_GROUP_ONLY = "Эту команду нужно написать в группе."
+JOIN_CMD_GROUP_ONLY = "Эту команду нужно написать в группе-гильдии."
+GUILD_NOT_REGISTERED_YET = "⚔️ Эта группа ещё не зарегистрирована.\nНапиши /register_guild"
+JOIN_NEED_PRIVATE_REGISTER = "⚔️ Сначала зарегистрируйся у бота в личке!\nОткрой @{bot_username} и напиши /start"
+JOIN_ALREADY_MEMBER = "⚔️ *{hero_name}*, ты уже в гильдии «{guild_title}»!\nАктивная гильдия обновлена ✅"
+JOIN_SUCCESS_GROUP = "⚔️ *{hero_name}* вступил в гильдию «{guild_title}»! ✅"
+
+# ── inventory.py: титулы/карточки/emoji/заметка ──────────────────
+INV_NOT_REGISTERED_SHORT = "Напиши /start для регистрации."
+INV_TITLES_EMPTY = "🎖 *Твоя коллекция титулов пуста.*\n\nТитулы выдаются за участие в ивентах и конкурсах гильдии."
+INV_MY_TITLES_HEADER = "🎖 *Твои титулы:*\n\n"
+INV_SELECT_BTN = "Выбрать «{name}»"
+INV_TITLE_SET = "✅ Активный титул: *«{name}»*"
+INV_TITLE_NOT_FOUND = "❌ Титул не найден."
+INV_CARDS_EMPTY = "🎴 *Твоя коллекция карточек пуста.*\n\nКарточки выдаются за участие в ивентах гильдии."
+INV_MY_CARDS_HEADER = "🎴 *Твои карточки:*\n\n"
+INV_CARD_SET = "✅ Активная карточка: *«{name}»*"
+INV_CARD_NOT_FOUND = "❌ Карточка не найдена."
+INV_EMOJI_PREMIUM_REQUIRED = "👑 Кастомный emoji доступен только с *Личным Premium*.\n\nНажми «{support_btn}» чтобы узнать подробнее."
+INV_EMOJI_PROMPT = "⚔️ *Выбери свой кастомный emoji:*\n\nОн будет отображаться рядом с твоим именем в профиле и лидерборде."
+INV_EMOJI_INVALID = "❌ Недопустимый emoji."
+INV_EMOJI_SET = "✅ Твой кастомный emoji: *{emoji}*"
+INV_NOTE_PREMIUM_REQUIRED = "👑 Личная заметка доступна только с *Личным Premium*."
+INV_NOTE_EMPTY_ERROR = "❌ Заметка не может быть пустой.\nНапиши что-нибудь после команды, например:\n`/set_note Твой девиз здесь`"
+INV_NOTE_SAVED = "✅ Личная заметка сохранена:\n_{note}_"
+INV_NOTE_PROMPT = "📝 Напиши заметку после команды:\n`/set_note Твой девиз здесь` (до 60 символов)"
+
+# ── donate.py: остальные строки ───────────────────────────────
+DONATE_PERSONAL_ACTIVE_UNTIL = "👑 Личный Premium — активен до {until} ✅"
+DONATE_PERSONAL_ACTIVE = "👑 Личный Premium — активен ✅"
+DONATE_PERSONAL_BTN = "👑 Личный Premium — {price} ⭐ / {days} дней"
+DONATE_GUILD_EXTEND_BTN = "🏰 Продлить Premium гильдии (+{days} дней) — {price} ⭐"
+DONATE_GUILD_ACTIVE_UNTIL_BTN = "✅ Гильдейский Premium активен до {until}"
+DONATE_GUILD_BTN = "🏰 Гильдейский Premium — {price} ⭐ / {days} дней"
+DONATE_COFFEE_BTN = "☕ Купить авторам кофе"
+DONATE_PAY_STARS_BTN = "⭐ Оплатить {price} Stars"
+DONATE_BACK_BTN = "← Назад"
+DONATE_PERSONAL_ACTIVE_ALERT = "👑 Твой личный Premium активен до {until}!"
+DONATE_PERSONAL_ACTIVE_ALERT_NO_DATE = "👑 Твой личный Premium уже активен!"
+DONATE_GUILD_ACTIVE_ALERT = "🏰 Гильдейский Premium активен до {until}"
+DONATE_COFFEE_15 = "☕ 15 ⭐"
+DONATE_COFFEE_30 = "☕ 30 ⭐"
+DONATE_COFFEE_50 = "☕ 50 ⭐"
+DONATE_INVOICE_PERSONAL_TITLE = "👑 Личный Premium — Anti-Doomer"
+DONATE_INVOICE_PERSONAL_DESC = "Покровитель Авантюристов на {days} дней: emoji, заметка, значок"
+DONATE_INVOICE_PERSONAL_LABEL = "Личный Premium"
+DONATE_INVOICE_GUILD_TITLE = "🏰 Гильдейский Premium — Anti-Doomer"
+DONATE_INVOICE_GUILD_DESC = "Кастомные GIF и плюшки для всей гильдии на {days} дней"
+DONATE_INVOICE_GUILD_LABEL = "Гильдейский Premium"
+DONATE_INVOICE_COFFEE_TITLE = "☕ Кофе для авторов — Anti-Doomer"
+DONATE_INVOICE_COFFEE_DESC = "Поддержка авторов проекта"
+DONATE_INVOICE_COFFEE_LABEL = "Кофе"
+DONATE_CARD_ADDED_CAPTION = "🎴 *Карточка «{card_name}» добавлена в твою коллекцию!*\n\nВыбери её активной: /my_cards"
+
+# ── quest.py: оставшиеся строки ───────────────────────────────
+BTN_CANCEL = "❌ Отменить"
+DEADLINE_IN_HOURS_0 = "через 0 ч."
+DEADLINE_IN_HOURS = "через {hours} ч."
+DEADLINE_IN_DAYS = "через {days} д."
+QUEST_CREATION_CANCELLED = "❌ Создание квеста отменено."
+ACTION_CANCELLED = "❌ Действие отменено."
+ASK_QUEST_TITLE_PLAIN = "📜 Введи название квеста:"
+DIFF_EASY_BTN = "🟢 Легко (+10)"
+DIFF_MEDIUM_BTN = "🟡 Средне (+20)"
+DIFF_HARD_BTN = "🔴 Сложно (+40)"
+DL_1H_BTN = "⏰ 1 час"
+DL_3H_BTN = "⏰ 3 часа"
+DL_6H_BTN = "⏰ 6 часов"
+DL_1D_BTN = "📅 1 день"
+DL_2D_BTN = "📅 2 дня"
+DL_3D_BTN = "📅 3 дня"
+DL_7D_BTN = "📅 1 неделя"
+DL_14D_BTN = "📅 2 недели"
+DL_CUSTOM_BTN = "✏️ Своё"
+ASK_CUSTOM_DEADLINE = "✏️ Введи срок:\n\n• Часы: `12ч` или `12h`\n• Дни: `3д` или `3d`\n• Недели: `2н` или `2w`"
+DEADLINE_PARSE_ERROR = "❌ Не понял. Попробуй:\n`3д` — 3 дня\n`12ч` — 12 часов\n`2н` — 2 недели"
+DEADLINE_TOO_LONG = "❌ Максимальный срок — 1 год."
+CREATE_QUEST_BTN = "📜 Создать квест"
+MY_QUESTS_HEADER = "🗡 *Твои активные квесты:*\n\n"
+TIME_LEFT_HOURS = "осталось {hours}ч"
+TIME_LEFT_DAYS = "осталось {days}д"
+TIME_OVERDUE = "просрочен"
+QUEST_REP_XP_LINE = "+{points} реп | +{xp} XP | {time_left}\n\n"
+FINISH_EARLY_BTN = "✅ Завершить «{title}»"
+SUPPORT_BTN = "💪 Поддержать"
+NEED_VOTES_LINE = "\n\n_Нужно голосов: {votes_needed}_"
+PROOF_FROM = "Доказательство от {hero_name}"
+STREAK_CELEBRATION = "🎉 *{streak} побед подряд!*"
+TITLE_GRANTED_GROUP = "🎖 *{hero_name}* получил титул «{title_name}»!"
+GM_TOP3_CARD_CAPTION = "🎴 *Карточка «{card_name}»* за топ-3 гильдии!"
+SUPPORT_ALREADY_SENT = "💪 Поддержка уже была отправлена!"
+SUPPORT_SENT = "💪 Ты поддержал товарища!"
+SUPPORTED_BY_BTN = "💪 {voter_name} поддержал!"
+MEMBER_FALLBACK = "Участник"
+
+HISTORY_EVENT_FALLBACK = "▸ Событие"

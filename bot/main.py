@@ -20,6 +20,7 @@ from bot.handlers.inventory import my_titles, set_title_callback, my_cards, set_
 from bot.handlers.donate import donate_menu, donate_callback, precheckout_handler, successful_payment_handler
 from bot.handlers.guild_manage import guild_info, guild_stats, promote_user, demote_user, my_gifs, delete_gif, build_upload_gif_handler
 from bot.scheduler.deadline_checker import start_scheduler
+from bot.locales import menu_regex
 
 logging.basicConfig(format="%(asctime)s — %(name)s — %(levelname)s — %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -51,15 +52,14 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(set_emoji_callback,     pattern=r"^set_emoji:"))
     app.add_handler(CallbackQueryHandler(donate_callback,        pattern=r"^donate:"))
 
-    app.add_handler(MessageHandler(filters.Regex("^📜 Новый квест$"),      lambda u,c: build_quest_handler()))
-    app.add_handler(MessageHandler(filters.Regex("^🗡 Мои квесты$"),        my_quests))
-    app.add_handler(MessageHandler(filters.Regex("^👤 Профиль$"),           show_profile))
-    app.add_handler(MessageHandler(filters.Regex("^📈 Статистика$"),        show_stats))
-    app.add_handler(MessageHandler(filters.Regex("^🏆 Лидеры$"),            show_leaderboard))
-    app.add_handler(MessageHandler(filters.Regex("^📖 История гильдии$"),   show_history))
-    app.add_handler(MessageHandler(filters.Regex("^❓ Помощь$"),             show_help))
-    app.add_handler(MessageHandler(filters.Regex("^💎 Поддержать$"),         donate_menu))
-    app.add_handler(MessageHandler(filters.Regex("^⚔️ Сменить гильдию$"),   switch_guild))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_MY_QUESTS")),        my_quests))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_PROFILE")),           show_profile))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_STATS")),             show_stats))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_LEADERBOARD")),       show_leaderboard))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_HISTORY")),           show_history))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_HELP")),              show_help))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_SUPPORT")),           donate_menu))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_SWITCH_GUILD")),      switch_guild))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS,   on_bot_added_to_group))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT,              successful_payment_handler))
 

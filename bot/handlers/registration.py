@@ -6,18 +6,18 @@ from telegram.ext import (
 from db.session import get_session
 from bot.services import user_service, guild_service
 from bot.locales import get_locale
-from bot.locales import ru as default_t
+from bot.locales import en as default_t
 
 CHOOSE_LANG, HERO_NAME, MOTIVATION, GOAL, CHOOSE_GUILD = range(5)
 
 
-def main_menu_keyboard():
+def main_menu_keyboard(t=default_t):
     return ReplyKeyboardMarkup(
-        [["📜 Новый квест", "🗡 Мои квесты"],
-         ["🏆 Лидеры", "📖 История гильдии"],
-         ["👤 Профиль", "📈 Статистика"],
-         ["💎 Поддержать", "❓ Помощь"],
-         ["⚔️ Сменить гильдию", "⚙️ Настройки"]],
+        [[t.MENU_NEW_QUEST, t.MENU_MY_QUESTS],
+         [t.MENU_LEADERBOARD, t.MENU_HISTORY],
+         [t.MENU_PROFILE, t.MENU_STATS],
+         [t.MENU_SUPPORT, t.MENU_HELP],
+         [t.MENU_SWITCH_GUILD, t.MENU_SETTINGS]],
         resize_keyboard=True,
     )
 
@@ -32,8 +32,8 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         if user:
             t = get_locale(user.language_code)
             await update.message.reply_text(
-                f"⚔️ Ты уже зарегистрирован, *{user.hero_name}*!\n\nИспользуй меню ниже.",
-                parse_mode="Markdown", reply_markup=main_menu_keyboard())
+                t.ALREADY_REGISTERED.format(hero_name=user.hero_name),
+                parse_mode="Markdown", reply_markup=main_menu_keyboard(t))
             return ConversationHandler.END
     finally:
         db.close()
@@ -108,7 +108,7 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             db.close()
     except Exception as e:
         await update.message.reply_text(
-            f"⚠️ Ошибка при регистрации. Попробуй /start снова.\n\n_{type(e).__name__}_",
+            t.REGISTRATION_ERROR.format(error=type(e).__name__),
             parse_mode="Markdown")
         return ConversationHandler.END
 
@@ -183,8 +183,9 @@ async def choose_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
         finally:
             db.close()
     except Exception as e:
+        err_t = get_locale(lang_out)
         await query.edit_message_text(
-            f"⚠️ Ошибка при вступлении. Попробуй /start снова.\n\n_{type(e).__name__}_",
+            err_t.JOIN_GUILD_ERROR.format(error=type(e).__name__),
             parse_mode="Markdown")
         return ConversationHandler.END
 
@@ -193,7 +194,7 @@ async def choose_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
         t.GUILD_JOINED.format(guild_title=guild_title_out), parse_mode="Markdown")
     await context.bot.send_message(
         chat_id=query.from_user.id, text="—",
-        reply_markup=main_menu_keyboard())
+        reply_markup=main_menu_keyboard(t))
 
     if not onboarding_done:
         from bot.handlers.onboarding import send_onboarding, mark_onboarding_done
@@ -258,7 +259,9 @@ async def switch_guild_callback(
 
 
 async def cancel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await update.message.reply_text("Регистрация отменена. Напиши /start")
+    lang = context.user_data.get("language_code", "ru")
+    t = get_locale(lang)
+    await update.message.reply_text(t.REGISTRATION_CANCELLED)
     return ConversationHandler.END
 
 

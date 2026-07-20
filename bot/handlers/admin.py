@@ -363,7 +363,11 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                 t = get_locale(target_user.language_code)
                 await context.bot.send_message(
                     chat_id=target_user.telegram_user_id,
-                    text=t.REWARD_SINGLE_TITLE.format(title_name=title_info.name),
+                    text=t.REWARD_SINGLE_TITLE.format(
+                        title_name=title_info.name,
+                        description_line=(f"\n📖 _{title_info.description}_"
+                                          if title_info.description else ""),
+                    ),
                     parse_mode="Markdown",
                 )
             except Exception:
@@ -400,7 +404,11 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                 await context.bot.send_photo(
                     chat_id=target_user.telegram_user_id,
                     photo=card_info.image_file_id,
-                    caption=t.REWARD_SINGLE_CARD.format(card_name=card_info.name),
+                    caption=t.REWARD_SINGLE_CARD.format(
+                        card_name=card_info.name,
+                        description_line=(f"\n📖 _{card_info.description}_"
+                                          if card_info.description else ""),
+                    ),
                     parse_mode="Markdown",
                 )
             except Exception:
@@ -449,11 +457,13 @@ async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) 
         if action == "grant_premium:personal":
             db = get_session()
             try:
-                user.is_premium = True
-                db.commit()
+                user = user_service.grant_personal_premium(db, user)
+                until_str = user.premium_until.strftime("%d.%m.%Y")
+                hero_name = user.hero_name
             finally:
                 db.close()
-            await update.message.reply_text(f"✅ {user.hero_name} получил Personal Premium!")
+            await update.message.reply_text(
+                f"✅ {hero_name} получил Personal Premium до {until_str}!")
             await _show_admin_menu(update, context)
             return MAIN_MENU
         if action == "grant_premium:guild":
@@ -515,29 +525,36 @@ async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) 
 
 @admin_only
 async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Использование: /grant_premium ID [дней] (или ответом на сообщение).
+    По умолчанию — 90 дней (3 месяца), как и при обычной покупке."""
+    days = user_service.PERSONAL_PREMIUM_DEFAULT_DAYS
+    if context.args and len(context.args) > 1 and context.args[1].isdigit():
+        days = int(context.args[1])
+
     db = get_session()
     try:
         user = await _resolve_user(update, context, db)
         if not user:
             await update.message.reply_text(
                 "❌ Пользователь не найден.\n"
-                "Используй: `/grant_premium ID` или ответь на сообщение.",
+                "Используй: `/grant_premium ID [дней]` или ответь на сообщение.\n"
+                f"Без указания дней — выдаётся на {user_service.PERSONAL_PREMIUM_DEFAULT_DAYS} дней.",
                 parse_mode="Markdown")
             return
-        user.is_premium = True
-        db.commit()
+        user = user_service.grant_personal_premium(db, user, days)
         hero_name = user.hero_name
         tg_id     = user.telegram_user_id
+        until_str = user.premium_until.strftime("%d.%m.%Y")
     finally:
         db.close()
 
     await update.message.reply_text(
-        f"✅ *{hero_name}* получил Personal Premium!", parse_mode="Markdown")
+        f"✅ *{hero_name}* получил Personal Premium до *{until_str}*!", parse_mode="Markdown")
     try:
         await context.bot.send_message(
             chat_id=tg_id,
             text=(
-                "👑 *Тебе выдан Personal Premium!*\n\n"
+                f"👑 *Тебе выдан Personal Premium до {until_str}!*\n\n"
                 "Ты теперь *Покровитель Авантюристов*.\n\n"
                 "Настрой: `/set_emoji` и `/set_note Твой девиз`"
             ),
@@ -555,8 +572,7 @@ async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
         if not user:
             await update.message.reply_text("❌ Пользователь не найден.")
             return
-        user.is_premium = False
-        db.commit()
+        user_service.revoke_personal_premium(db, user)
         hero_name = user.hero_name
     finally:
         db.close()

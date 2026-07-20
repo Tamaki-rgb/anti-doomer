@@ -69,7 +69,8 @@ async def guild_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии. Напиши /start")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return
         t = get_locale(user.language_code)
         guild   = guild_service.get_guild_by_id(db, user.active_guild_id)
@@ -83,19 +84,22 @@ async def guild_info(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         top3_text = ""
         for i, member in enumerate(top3, 1):
             medal = {1: "🥇", 2: "🥈", 3: "🥉"}.get(i, "▸")
-            top3_text += f"  {medal} {member.hero_name} — {member.reputation} очков\n"
+            top3_text += t.GM_TOP3_ROW.format(
+                medal=medal, hero_name=member.hero_name, reputation=member.reputation)
+        if not top3_text:
+            top3_text = t.GM_TOP3_EMPTY
 
         premium_line = ""
         if guild.is_premium and guild.premium_until:
-            premium_line = f"\n🏰 *Premium* до {guild.premium_until.strftime('%d.%m.%Y')}"
+            premium_line = t.GM_GUILD_PREMIUM_LINE.format(
+                until=guild.premium_until.strftime('%d.%m.%Y'))
 
-        text = (
-            f"🏰 *Гильдия «{guild.title}»*{premium_line}\n\n"
-            f"👑 Владелец: *{owner.user.hero_name if owner else '—'}*\n"
-            f"👥 Участников: *{len(members)}*\n"
-            f"📜 Всего выполнено квестов: *{total_quests}*\n"
-            f"📅 Основана: {guild.created_at.strftime('%d.%m.%Y')}\n\n"
-            f"🏆 *Топ-3:*\n{top3_text if top3_text else '  Пока нет данных'}"
+        text = t.GM_GUILD_INFO_TEXT.format(
+            guild_title=guild.title, premium_line=premium_line,
+            owner_name=owner.user.hero_name if owner else "—",
+            member_count=len(members), total_quests=total_quests,
+            created_at=guild.created_at.strftime('%d.%m.%Y'),
+            top3_text=top3_text,
         )
         await update.message.reply_text(text, parse_mode="Markdown")
     finally:
@@ -109,12 +113,14 @@ async def guild_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии.")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return
+        t = get_locale(user.language_code)
 
         role = _get_user_role(db, user.id, user.active_guild_id)
         if role not in ("OWNER", "ADMIN"):
-            await update.message.reply_text("🛡 Только владелец и администраторы могут смотреть статистику.")
+            await update.message.reply_text(t.GM_STATS_FORBIDDEN)
             return
 
         guild = guild_service.get_guild_by_id(db, user.active_guild_id)
@@ -122,16 +128,15 @@ async def guild_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
         inactive_names = ", ".join(
             m.user.hero_name for m in stats["inactive"][:5]
-        ) if stats["inactive"] else "Все активны 🎉"
+        ) if stats["inactive"] else t.GM_ALL_ACTIVE
 
-        text = (
-            f"📊 *Статистика гильдии «{guild.title}»*\n"
-            f"_(за последние 7 дней)_\n\n"
-            f"👥 Участников: *{stats['member_count']}*\n"
-            f"✅ Выполнено квестов: *{stats['completed_week']}*\n"
-            f"❌ Провалено квестов: *{stats['failed_week']}*\n"
-            f"🔥 Средний стрик: *{stats['avg_streak']} дней*\n\n"
-            f"😴 *Неактивны 3+ дней:*\n{inactive_names}"
+        text = t.GM_STATS_TEXT.format(
+            guild_title=guild.title,
+            member_count=stats['member_count'],
+            completed_week=stats['completed_week'],
+            failed_week=stats['failed_week'],
+            avg_streak=stats['avg_streak'],
+            inactive_names=inactive_names,
         )
         await update.message.reply_text(text, parse_mode="Markdown")
     finally:
@@ -146,17 +151,18 @@ async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии.")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return
+        t = get_locale(user.language_code)
 
         role = _get_user_role(db, user.id, user.active_guild_id)
         if role != "OWNER":
-            await update.message.reply_text("👑 Только владелец может назначать администраторов.")
+            await update.message.reply_text(t.GM_ONLY_OWNER_PROMOTE)
             return
 
         if not context.args:
-            await update.message.reply_text(
-                "Использование: `/promote Имя_героя`", parse_mode="Markdown")
+            await update.message.reply_text(t.GM_PROMOTE_USAGE, parse_mode="Markdown")
             return
 
         hero_name = " ".join(context.args)
@@ -173,12 +179,13 @@ async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         )
 
         if not target_membership:
-            await update.message.reply_text(f"❌ Герой *{hero_name}* не найден в гильдии.",
-                                            parse_mode="Markdown")
+            await update.message.reply_text(
+                t.GM_HERO_NOT_FOUND_IN_GUILD.format(hero_name=hero_name),
+                parse_mode="Markdown")
             return
 
         if target_membership.role == "OWNER":
-            await update.message.reply_text("❌ Нельзя изменить роль владельца.")
+            await update.message.reply_text(t.GM_CANNOT_CHANGE_OWNER)
             return
 
         user_service.set_role(db, target_membership, "ADMIN")
@@ -186,7 +193,7 @@ async def promote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
                                 user_id=target_membership.user_id)
 
         await update.message.reply_text(
-            f"🛡 *{hero_name}* теперь Администратор гильдии!", parse_mode="Markdown")
+            t.GM_PROMOTED.format(hero_name=hero_name), parse_mode="Markdown")
     finally:
         db.close()
 
@@ -197,17 +204,18 @@ async def demote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии.")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return
+        t = get_locale(user.language_code)
 
         role = _get_user_role(db, user.id, user.active_guild_id)
         if role != "OWNER":
-            await update.message.reply_text("👑 Только владелец может изменять роли.")
+            await update.message.reply_text(t.GM_ONLY_OWNER_ROLES)
             return
 
         if not context.args:
-            await update.message.reply_text(
-                "Использование: `/demote Имя_героя`", parse_mode="Markdown")
+            await update.message.reply_text(t.GM_DEMOTE_USAGE, parse_mode="Markdown")
             return
 
         hero_name = " ".join(context.args)
@@ -224,12 +232,12 @@ async def demote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         )
 
         if not target_membership:
-            await update.message.reply_text(f"❌ Герой *{hero_name}* не найден.",
-                                            parse_mode="Markdown")
+            await update.message.reply_text(
+                t.GM_HERO_NOT_FOUND.format(hero_name=hero_name), parse_mode="Markdown")
             return
 
         if target_membership.role in ("OWNER", "MEMBER"):
-            await update.message.reply_text("❌ Можно понизить только Администратора.")
+            await update.message.reply_text(t.GM_CANNOT_DEMOTE)
             return
 
         user_service.set_role(db, target_membership, "MEMBER")
@@ -237,7 +245,7 @@ async def demote_user(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                                 user_id=target_membership.user_id)
 
         await update.message.reply_text(
-            f"⚔️ *{hero_name}* теперь Участник гильдии.", parse_mode="Markdown")
+            t.GM_DEMOTED.format(hero_name=hero_name), parse_mode="Markdown")
     finally:
         db.close()
 
@@ -250,50 +258,50 @@ async def upload_gif_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии.")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return ConversationHandler.END
+        t = get_locale(user.language_code)
 
         role = _get_user_role(db, user.id, user.active_guild_id)
         if role not in ("OWNER", "ADMIN"):
-            await update.message.reply_text("🛡 Загружать GIF могут только владелец и администраторы.")
+            await update.message.reply_text(t.GM_MYGIFS_FORBIDDEN)
             return ConversationHandler.END
 
         guild = guild_service.get_guild_by_id(db, user.active_guild_id)
         if not guild.is_premium:
             await update.message.reply_text(
-                "🏰 *Кастомные GIF доступны только с Гильдейским Premium.*\n\n"
-                "Нажми «💎 Поддержать» чтобы узнать подробнее.",
+                t.GM_UPLOAD_PREMIUM_REQUIRED.format(support_btn=t.MENU_SUPPORT),
                 parse_mode="Markdown",
             )
             return ConversationHandler.END
 
         # Определяем тип из аргументов команды
-        valid_types = {"success": "🏆 победные", "fail": "💔 провальные", "support": "💪 поддержки"}
+        valid_types = {
+            "success": t.GM_UPLOAD_TYPE_SUCCESS,
+            "fail":    t.GM_UPLOAD_TYPE_FAIL,
+            "support": t.GM_UPLOAD_TYPE_SUPPORT,
+        }
         if not context.args or context.args[0] not in valid_types:
-            await update.message.reply_text(
-                "Использование:\n"
-                "`/upload_gif success` — победные GIF\n"
-                "`/upload_gif fail` — провальные GIF\n"
-                "`/upload_gif support` — GIF поддержки",
-                parse_mode="Markdown",
-            )
+            await update.message.reply_text(t.GM_UPLOAD_USAGE, parse_mode="Markdown")
             return ConversationHandler.END
 
         media_type = context.args[0]
         count = count_guild_media(db, guild.id, media_type)
         label = valid_types[media_type]
+        lang  = user.language_code
+        active_guild_id = user.active_guild_id
+        user_id = user.id
     finally:
         db.close()
 
     context.user_data["upload_media_type"] = media_type
-    context.user_data["upload_guild_id"]   = user.active_guild_id
-    context.user_data["upload_user_id"]    = user.id
+    context.user_data["upload_guild_id"]   = active_guild_id
+    context.user_data["upload_user_id"]    = user_id
 
+    t = get_locale(lang)
     await update.message.reply_text(
-        f"📤 *Загрузка {label} GIF*\n\n"
-        f"Сейчас загружено: *{count}/{MAX_GIFS_PER_TYPE}*\n\n"
-        f"Отправь любую анимацию Telegram — я покажу превью и спрошу подтверждение.\n"
-        f"Или напиши /cancel чтобы отменить.",
+        t.GM_UPLOAD_PROMPT.format(label=label, count=count, max=MAX_GIFS_PER_TYPE),
         parse_mode="Markdown",
     )
     return AWAIT_GIF
@@ -301,11 +309,16 @@ async def upload_gif_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
 async def upload_gif_receive(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     """Получаем анимацию и показываем превью с кнопками подтверждения."""
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     media = extract_upload_media(update.message)
     if not media:
-        await update.message.reply_text(
-            "❌ Это не анимация Telegram. Отправь GIF, встроенную анимацию или короткий mp4-анимацию."
-        )
+        await update.message.reply_text(t.GM_UPLOAD_NOT_ANIMATION)
         return AWAIT_GIF
 
     file_id, file_name = media
@@ -314,13 +327,13 @@ async def upload_gif_receive(update: Update, context: ContextTypes.DEFAULT_TYPE)
     context.user_data["upload_file_name"] = file_name
 
     keyboard = InlineKeyboardMarkup([[
-        InlineKeyboardButton("✅ Добавить в медиатеку", callback_data="gif_confirm:yes"),
-        InlineKeyboardButton("❌ Отмена",               callback_data="gif_confirm:no"),
+        InlineKeyboardButton(t.GM_UPLOAD_BTN_ADD,    callback_data="gif_confirm:yes"),
+        InlineKeyboardButton(t.GM_UPLOAD_BTN_CANCEL, callback_data="gif_confirm:no"),
     ]])
 
     await update.message.reply_animation(
         animation=file_id,
-        caption=f"📎 *{file_name}*\n\nДобавить эту GIF в медиатеку гильдии?",
+        caption=t.GM_UPLOAD_CONFIRM_CAPTION.format(file_name=file_name),
         parse_mode="Markdown",
         reply_markup=keyboard,
     )
@@ -333,8 +346,15 @@ async def upload_gif_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
     await query.answer()
     action = query.data.split(":")[1]
 
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     if action == "no":
-        await query.edit_message_caption("❌ Загрузка отменена.")
+        await query.edit_message_caption(t.GM_UPLOAD_CANCELLED)
         return ConversationHandler.END
 
     db = get_session()
@@ -352,11 +372,11 @@ async def upload_gif_confirm(update: Update, context: ContextTypes.DEFAULT_TYPE)
 
     if result is None:
         await query.edit_message_caption(
-            f"❌ Лимит достигнут — максимум {MAX_GIFS_PER_TYPE} GIF на каждый тип."
+            t.GM_UPLOAD_LIMIT_REACHED.format(max=MAX_GIFS_PER_TYPE)
         )
     else:
         await query.edit_message_caption(
-            f"✅ *{context.user_data['upload_file_name']}* добавлена в медиатеку гильдии!",
+            t.GM_UPLOAD_ADDED.format(file_name=context.user_data['upload_file_name']),
             parse_mode="Markdown",
         )
     return ConversationHandler.END
@@ -369,32 +389,33 @@ async def my_gifs(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии.")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return
+        t = get_locale(user.language_code)
 
         role = _get_user_role(db, user.id, user.active_guild_id)
         if role not in ("OWNER", "ADMIN"):
-            await update.message.reply_text("🛡 Медиатека доступна только владельцу и администраторам.")
+            await update.message.reply_text(t.GM_MYGIFS_FORBIDDEN)
             return
 
         guild = guild_service.get_guild_by_id(db, user.active_guild_id)
         if not guild.is_premium:
-            await update.message.reply_text(
-                "🏰 Медиатека доступна только с Гильдейским Premium.")
+            await update.message.reply_text(t.GM_MYGIFS_PREMIUM_REQUIRED)
             return
 
         types = {
-            "success": "🏆 Победные",
-            "fail":    "💔 Провальные",
-            "support": "💪 Поддержки",
+            "success": t.GM_UPLOAD_TYPE_SUCCESS,
+            "fail":    t.GM_UPLOAD_TYPE_FAIL,
+            "support": t.GM_UPLOAD_TYPE_SUPPORT,
         }
-        text = f"🎬 *Медиатека гильдии «{guild.title}»*\n\n"
+        text = t.GM_MYGIFS_HEADER.format(guild_title=guild.title)
         for media_type, label in types.items():
             items = get_guild_media(db, guild.id, media_type)
             text += f"{label}: *{len(items)}/{MAX_GIFS_PER_TYPE}*\n"
             for item in items:
                 text += f"  — {item.file_name or item.file_id[:20]} `(id:{item.id})`\n"
-        text += f"\nДля удаления: `/delete_gif <id>`"
+        text += t.GM_MYGIFS_DELETE_HINT
     finally:
         db.close()
 
@@ -408,29 +429,27 @@ async def delete_gif(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
-            await update.message.reply_text("⚔️ Ты не состоишь в гильдии.")
+            t0 = get_locale(user.language_code if user else "en")
+            await update.message.reply_text(t0.NOT_IN_GUILD, parse_mode="Markdown")
             return
+        t = get_locale(user.language_code)
 
         role = _get_user_role(db, user.id, user.active_guild_id)
         if role not in ("OWNER", "ADMIN"):
-            await update.message.reply_text("🛡 Удалять GIF могут только владелец и администраторы.")
+            await update.message.reply_text(t.GM_DELETE_FORBIDDEN)
             return
 
         if not context.args or not context.args[0].isdigit():
-            await update.message.reply_text(
-                "Использование: `/delete_gif <id>`\n\nID смотри в `/my_gifs`",
-                parse_mode="Markdown",
-            )
+            await update.message.reply_text(t.GM_DELETE_USAGE, parse_mode="Markdown")
             return
 
         media_id = int(context.args[0])
         success  = delete_guild_media(db, media_id, user.active_guild_id)
 
         if success:
-            await update.message.reply_text(f"✅ GIF удалена.")
+            await update.message.reply_text(t.GM_DELETE_DONE)
         else:
-            await update.message.reply_text("❌ GIF не найдена. Проверь ID через `/my_gifs`",
-                                            parse_mode="Markdown")
+            await update.message.reply_text(t.GM_DELETE_NOT_FOUND, parse_mode="Markdown")
     finally:
         db.close()
 

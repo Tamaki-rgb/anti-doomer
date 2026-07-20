@@ -5,21 +5,25 @@ from telegram.ext import (
 )
 from db.session import get_session
 from bot.services import user_service
-from bot.locales import get_locale
-from bot.locales import ru as default_t
+from bot.locales import get_locale, menu_regex
+from bot.locales import en as default_t
 
 SETTINGS_MENU = 70
 CHANGE_NAME   = 71
 CHANGE_GOAL   = 72
 CHANGE_LANG   = 73
 
+LANG_LABELS = {"ru": "🇷🇺 Русский", "en": "🇬🇧 English",
+               "tr": "🇹🇷 Türkçe",   "kk": "🇰🇿 Қазақша",
+               "es": "🇪🇸 Español"}
 
-def _settings_keyboard():
+
+def _settings_keyboard(t):
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("✏️ Изменить имя героя",    callback_data="settings:name")],
-        [InlineKeyboardButton("🎯 Изменить главную цель",  callback_data="settings:goal")],
-        [InlineKeyboardButton("🌍 Изменить язык",          callback_data="settings:lang")],
-        [InlineKeyboardButton("❌ Закрыть",                callback_data="settings:close")],
+        [InlineKeyboardButton(t.SETTINGS_BTN_NAME, callback_data="settings:name")],
+        [InlineKeyboardButton(t.SETTINGS_BTN_GOAL, callback_data="settings:goal")],
+        [InlineKeyboardButton(t.SETTINGS_BTN_LANG, callback_data="settings:lang")],
+        [InlineKeyboardButton(t.SETTINGS_BTN_CLOSE, callback_data="settings:close")],
     ])
 
 
@@ -37,19 +41,14 @@ async def settings_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> i
     finally:
         db.close()
 
-    lang_labels  = {"ru": "🇷🇺 Русский", "en": "🇬🇧 English",
-                    "tr": "🇹🇷 Türkçe",   "kk": "🇰🇿 Қазақша",
-                    "es": "🇪🇸 Español"}
-    current_lang = lang_labels.get(lang, lang)
+    t = get_locale(lang)
+    current_lang = LANG_LABELS.get(lang, lang)
 
     await update.message.reply_text(
-        f"⚙️ *Настройки*\n\n"
-        f"🗡 Герой: *{hero_name}*\n"
-        f"🎯 Цель: _{main_goal}_\n"
-        f"🌍 Язык: {current_lang}\n\n"
-        f"Что хочешь изменить?",
+        t.SETTINGS_MENU_TEXT.format(
+            hero_name=hero_name, main_goal=main_goal, lang_label=current_lang),
         parse_mode="Markdown",
-        reply_markup=_settings_keyboard(),
+        reply_markup=_settings_keyboard(t),
     )
     return SETTINGS_MENU
 
@@ -60,33 +59,36 @@ async def settings_callback(
     await query.answer()
     action = query.data.split(":")[1]
 
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     if action == "close":
-        await query.edit_message_text("✅ Настройки закрыты.")
+        await query.edit_message_text(t.SETTINGS_CLOSED)
         return ConversationHandler.END
 
     elif action == "name":
-        await query.edit_message_text(
-            "✏️ *Введи новое имя героя:*\n_(или /cancel)_",
-            parse_mode="Markdown")
+        await query.edit_message_text(t.SETTINGS_ASK_NAME, parse_mode="Markdown")
         return CHANGE_NAME
 
     elif action == "goal":
-        await query.edit_message_text(
-            "🎯 *Введи новую главную цель:*\n_(или /cancel)_",
-            parse_mode="Markdown")
+        await query.edit_message_text(t.SETTINGS_ASK_GOAL, parse_mode="Markdown")
         return CHANGE_GOAL
 
     elif action == "lang":
         keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton("🇷🇺 Русский",  callback_data="setlang:ru")],
-            [InlineKeyboardButton("🇬🇧 English",  callback_data="setlang:en")],
-            [InlineKeyboardButton("🇹🇷 Türkçe",   callback_data="setlang:tr")],
-            [InlineKeyboardButton("🇰🇿 Қазақша", callback_data="setlang:kk")],
-            [InlineKeyboardButton("🇪🇸 Español",  callback_data="setlang:es")],
-            [InlineKeyboardButton("← Назад",      callback_data="setlang:back")],
+            [InlineKeyboardButton(LANG_LABELS["ru"], callback_data="setlang:ru")],
+            [InlineKeyboardButton(LANG_LABELS["en"], callback_data="setlang:en")],
+            [InlineKeyboardButton(LANG_LABELS["tr"], callback_data="setlang:tr")],
+            [InlineKeyboardButton(LANG_LABELS["kk"], callback_data="setlang:kk")],
+            [InlineKeyboardButton(LANG_LABELS["es"], callback_data="setlang:es")],
+            [InlineKeyboardButton(t.SETTINGS_BACK,   callback_data="setlang:back")],
         ])
         await query.edit_message_text(
-            "🌍 *Выбери язык:*", parse_mode="Markdown",
+            t.SETTINGS_ASK_LANG, parse_mode="Markdown",
             reply_markup=keyboard)
         return CHANGE_LANG
 
@@ -95,10 +97,17 @@ async def settings_callback(
 
 async def change_name(
         update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     new_name = update.message.text.strip()
     if len(new_name) > 100:
         await update.message.reply_text(
-            "❌ Максимум 100 символов.", reply_markup=_settings_keyboard())
+            t.SETTINGS_NAME_TOO_LONG, reply_markup=_settings_keyboard(t))
         return CHANGE_NAME
 
     db = get_session()
@@ -113,16 +122,23 @@ async def change_name(
         db.close()
 
     await update.message.reply_text(
-        f"✅ Имя изменено:\n*{old_name}* → *{new_name}*",
+        t.SETTINGS_NAME_CHANGED.format(old_name=old_name, new_name=new_name),
         parse_mode="Markdown")
     return ConversationHandler.END
 
 
 async def change_goal(
         update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     new_goal = update.message.text.strip()
     if len(new_goal) > 500:
-        await update.message.reply_text("❌ Максимум 500 символов.")
+        await update.message.reply_text(t.SETTINGS_GOAL_TOO_LONG)
         return CHANGE_GOAL
 
     db = get_session()
@@ -136,7 +152,7 @@ async def change_goal(
         db.close()
 
     await update.message.reply_text(
-        f"✅ Цель обновлена:\n🎯 _{new_goal}_",
+        t.SETTINGS_GOAL_CHANGED.format(new_goal=new_goal),
         parse_mode="Markdown")
     return ConversationHandler.END
 
@@ -147,17 +163,21 @@ async def change_lang_callback(
     await query.answer()
     lang  = query.data.split(":")[1]
 
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        current_t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+
     if lang == "back":
         await query.edit_message_text(
-            "⚙️ *Настройки*\n\nЧто хочешь изменить?",
-            parse_mode="Markdown", reply_markup=_settings_keyboard())
+            current_t.SETTINGS_MENU_TEXT.format(
+                hero_name=user.hero_name if user else "",
+                main_goal=user.main_goal if user else "",
+                lang_label=LANG_LABELS.get(user.language_code if user else "en", "")),
+            parse_mode="Markdown", reply_markup=_settings_keyboard(current_t))
         return SETTINGS_MENU
-
-    lang_labels = {
-        "ru": "🇷🇺 Русский", "en": "🇬🇧 English",
-        "tr": "🇹🇷 Türkçe",  "kk": "🇰🇿 Қазақша",
-        "es": "🇪🇸 Español",
-    }
 
     db = get_session()
     try:
@@ -169,22 +189,29 @@ async def change_lang_callback(
     finally:
         db.close()
 
+    new_t = get_locale(lang)
     await query.edit_message_text(
-        f"✅ Язык изменён: {lang_labels.get(lang, lang)}",
+        new_t.SETTINGS_LANG_CHANGED.format(lang_label=LANG_LABELS.get(lang, lang)),
         parse_mode="Markdown")
     return ConversationHandler.END
 
 
 async def cancel_settings(
         update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    await update.message.reply_text("❌ Изменения отменены.")
+    db = get_session()
+    try:
+        user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+        t = get_locale(user.language_code if user else "en")
+    finally:
+        db.close()
+    await update.message.reply_text(t.SETTINGS_CANCELLED)
     return ConversationHandler.END
 
 
 def build_settings_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[
-            MessageHandler(filters.Regex("^⚙️ Настройки$"), settings_menu),
+            MessageHandler(filters.Regex(menu_regex("MENU_SETTINGS")), settings_menu),
             CommandHandler("settings", settings_menu),
         ],
         states={

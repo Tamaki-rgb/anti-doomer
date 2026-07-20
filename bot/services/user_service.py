@@ -1,4 +1,4 @@
-from datetime import date
+from datetime import date, datetime, timedelta
 from sqlalchemy.orm import Session
 from db.models.user import User
 from db.models.guild import Guild
@@ -144,3 +144,97 @@ def set_role(db: Session, membership: Membership, role: str) -> Membership:
     db.commit()
     db.refresh(membership)
     return membership
+
+
+def get_display_name(user: User) -> str:
+    """
+    Имя героя с premium-эмодзи, если он активен.
+    Единая точка, чтобы кастомный emoji показывался консистентно
+    везде (профиль, лидерборд, состав гильдии, объявления в группе),
+    а не только в паре мест, как было раньше.
+    """
+    if is_personal_premium_active(user) and user.custom_emoji:
+        return f"{user.custom_emoji} {user.hero_name}"
+    return user.hero_name
+
+
+# ── Личный Premium со сроком действия ─────────────────────────
+
+PERSONAL_PREMIUM_DEFAULT_DAYS = 90  # 3 месяца
+
+
+def is_personal_premium_active(user: User) -> bool:
+    """
+    True, если Premium сейчас активен.
+    premium_until is None + is_premium=True трактуется как "бессрочный"
+    Premium, выданный до введения срока действия (обратная совместимость).
+    """
+    if not user.is_premium:
+        return False
+    if user.premium_until is None:
+        return True
+    return user.premium_until > datetime.now()
+
+
+def grant_personal_premium(db: Session, user: User,
+                           days: int = PERSONAL_PREMIUM_DEFAULT_DAYS) -> User:
+    """Выдаёт/продлевает личный Premium на `days` дней от текущей даты
+    (или от даты окончания, если Premium уже активен и ещё не истёк)."""
+    now = datetime.now()
+    if user.is_premium and user.premium_until and user.premium_until > now:
+        user.premium_until = user.premium_until + timedelta(days=days)
+    else:
+        user.premium_until = now + timedelta(days=days)
+    user.is_premium = True
+    user.premium_expiry_notified = False
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def revoke_personal_premium(db: Session, user: User) -> User:
+    user.is_premium = False
+    user.premium_until = None
+    user.premium_expiry_notified = False
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def get_expiring_premium_users(db: Session, within_days: int = 3) -> list[User]:
+    """Пользователи, у которых Premium истекает в течение `within_days` дней
+    и уведомление ещё не отправлялось."""
+    now = datetime.now()
+    soon = now + timedelta(days=within_days)
+    return (
+        db.query(User)
+        .filter(
+            User.is_premium.is_(True),
+            User.premium_until.isnot(None),
+            User.premium_until > now,
+            User.premium_until <= soon,
+            User.premium_expiry_notified.is_(False),
+        )
+        .all()
+    )
+
+
+def get_expired_premium_users(db: Session) -> list[User]:
+    """Пользователи с истёкшим сроком Premium, у которых он ещё не снят."""
+    now = datetime.now()
+    return (
+        db.query(User)
+        .filter(
+            User.is_premium.is_(True),
+            User.premium_until.isnot(None),
+            User.premium_until <= now,
+        )
+        .all()
+    )
+
+
+def mark_premium_expiry_notified(db: Session, user: User) -> User:
+    user.premium_expiry_notified = True
+    db.commit()
+    db.refresh(user)
+    return user

@@ -18,7 +18,7 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         if not user:
             target_message = update.message or (update.callback_query.message if update.callback_query else None)
             if target_message:
-                await target_message.reply_text(get_locale("ru").NOT_REGISTERED, parse_mode="Markdown")
+                await target_message.reply_text(get_locale("en").NOT_REGISTERED, parse_mode="Markdown")
             return
 
         restored = user_service.ensure_active_guild(db, user)
@@ -41,14 +41,14 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             if m:
                 ri = getattr(t, "ROLE_ICONS", {}).get(m.role, "⚔️")
                 rl = t.ROLE_LABELS.get(m.role, "")
-                role_line = f"\n🎭 Роль: {ri} {rl}"
+                role_line = f"\n🎭 {t.PROFILE_ROLE_WORD}: {ri} {rl}"
 
         active_title_ut  = get_active_title(db, user.id)
         custom_title_line = ""
         if active_title_ut:
             ti = get_title_info(db, active_title_ut.title_code)
             if ti:
-                custom_title_line = f"\n🎖 Титул: *«{ti.name}»*"
+                custom_title_line = f"\n🎖 {t.PROFILE_TITLE_WORD}: *«{ti.name}»*"
 
         active_card_uc   = get_active_card(db, user.id)
         active_card_info = None
@@ -56,15 +56,12 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             active_card_info = get_card_info(db, active_card_uc.card_code)
 
         premium_line = ""
-        if user.is_premium:
+        if user_service.is_personal_premium_active(user):
             emoji        = user.custom_emoji or "👑"
-            premium_line = f"\n{emoji} *Покровитель Авантюристов*"
+            premium_line = f"\n{emoji} *{t.PROFILE_PATRON_LABEL}*"
 
         note_line = f"\n💬 _{user.personal_note}_" if user.personal_note else ""
-        display_name = (
-            f"{user.custom_emoji or '👑'} {user.hero_name}"
-            if user.is_premium else user.hero_name
-        )
+        display_name = user_service.get_display_name(user)
 
         # Иконки достижений
         if achievements:
@@ -78,27 +75,27 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             ach_line = t.NO_ACHIEVEMENTS
 
         reg_date = user.created_at.strftime("%d.%m.%Y")
+
+        extra_lines = custom_title_line + premium_line + note_line + role_line
+
+        text = t.PROFILE_TEXT.format(
+            hero_name=display_name,
+            main_goal=user.main_goal,
+            extra_lines=extra_lines,
+            level=user.level,
+            level_name=t.get_level_name(user.level),
+            xp=user.xp,
+            reputation=user.reputation,
+            title=t.get_title(user.reputation),
+            current_streak=user.current_streak,
+            best_streak=user.best_streak,
+            quests_done=user.quests_done,
+            quests_failed=user.quests_failed,
+            reg_date=reg_date,
+            achievements_line=ach_line,
+        )
     finally:
         db.close()
-
-    text = (
-        f"👤 *Профиль авантюриста*\n\n"
-        f"🗡 Герой: *{display_name}*\n"
-        f"🎯 Цель: _{user.main_goal}_"
-        f"{custom_title_line}"
-        f"{premium_line}"
-        f"{note_line}"
-        f"{role_line}\n\n"
-        f"⭐ Уровень: {user.level} — _{t.get_level_name(user.level)}_\n"
-        f"✨ XP: {user.xp}\n"
-        f"📊 Репутация: {user.reputation}\n"
-        f"🎖 Статус: _{t.get_title(user.reputation)}_\n\n"
-        f"🔥 Стрик: {user.current_streak} дней (рекорд: {user.best_streak})\n\n"
-        f"✅ Завершено: {user.quests_done}\n"
-        f"❌ Провалено: {user.quests_failed}\n"
-        f"📅 В гильдии с: {reg_date}\n\n"
-        f"{ach_line}"
-    )
 
     target_message = update.message or (update.callback_query.message if update.callback_query else None)
     if not target_message:
@@ -126,7 +123,7 @@ async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
             await update.message.reply_text(
-                get_locale("ru").NOT_REGISTERED, parse_mode="Markdown")
+                get_locale("en").NOT_REGISTERED, parse_mode="Markdown")
             return
         t = get_locale(user.language_code)
 
@@ -134,40 +131,43 @@ async def show_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         rate      = round(user.quests_done / total * 100) if total > 0 else 0
         reg_date  = user.created_at.strftime("%d.%m.%Y")
 
-        # XP до следующего уровня
-        from bot.locales.ru import XP_PER_LEVEL
+        # XP до следующего уровня (данные берём из ЛОКАЛИ пользователя,
+        # а не всегда из ru.py — раньше тут был захардкожен импорт из ru)
         next_level  = user.level + 1
-        xp_needed   = XP_PER_LEVEL.get(next_level)
+        xp_needed   = t.XP_PER_LEVEL.get(next_level)
         if xp_needed:
-            xp_left    = xp_needed - user.xp
-            xp_line    = f"✨ XP: {user.xp} (до {next_level} ур.: ещё {xp_left} XP)"
+            xp_left = xp_needed - user.xp
+            xp_line = t.STATS_XP_LEFT.format(xp=user.xp, next_level=next_level, xp_left=xp_left)
         else:
-            xp_line    = f"✨ XP: {user.xp} (максимальный уровень!)"
+            xp_line = t.STATS_XP_MAX.format(xp=user.xp)
 
         # Прогресс до следующего титула по репутации
-        from bot.locales.ru import TITLES
         next_title_line = ""
-        for low, high, title in TITLES:
+        for low, high, title in t.TITLES:
             if user.reputation < low:
                 rep_left = low - user.reputation
-                next_title_line = f"\n🎖 До «{title}»: ещё {rep_left} очков"
+                next_title_line = t.STATS_NEXT_TITLE.format(title=title, rep_left=rep_left)
                 break
+
+        hero_name = user.hero_name
+        level = user.level
+        level_name = t.get_level_name(user.level)
+        reputation = user.reputation
+        current_streak = user.current_streak
+        best_streak = user.best_streak
+        quests_done = user.quests_done
+        quests_failed = user.quests_failed
     finally:
         db.close()
 
     await update.message.reply_text(
-        f"📈 *Моя статистика*\n\n"
-        f"🗡 Герой: *{user.hero_name}*\n"
-        f"📅 В гильдии с: {reg_date}\n\n"
-        f"⭐ Уровень: {user.level} — _{t.get_level_name(user.level)}_\n"
-        f"{xp_line}\n"
-        f"📊 Репутация: {user.reputation}"
-        f"{next_title_line}\n\n"
-        f"🔥 Текущий стрик: {user.current_streak} дней\n"
-        f"🏆 Рекордный стрик: {user.best_streak} дней\n\n"
-        f"✅ Выполнено квестов: {user.quests_done}\n"
-        f"❌ Провалено: {user.quests_failed}\n"
-        f"📈 Процент успеха: *{rate}%*",
+        t.STATS_TEXT.format(
+            hero_name=hero_name, reg_date=reg_date,
+            level=level, level_name=level_name, xp_line=xp_line,
+            reputation=reputation, next_title_line=next_title_line,
+            current_streak=current_streak, best_streak=best_streak,
+            quests_done=quests_done, quests_failed=quests_failed, rate=rate,
+        ),
         parse_mode="Markdown",
     )
 
@@ -178,7 +178,7 @@ async def show_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
             await update.message.reply_text(
-                get_locale("ru").NOT_IN_GUILD, parse_mode="Markdown")
+                get_locale("en").NOT_IN_GUILD, parse_mode="Markdown")
             return
         t       = get_locale(user.language_code)
         guild   = guild_service.get_guild_by_id(db, user.active_guild_id)
@@ -195,7 +195,7 @@ async def show_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -
 
     for i, member in enumerate(leaders[:10], start=1):
         medal   = t.MEDALS.get(i, "▸")
-        pm_icon = (member.custom_emoji or "👑") + " " if member.is_premium else ""
+        pm_icon = (member.custom_emoji or "👑") + " " if user_service.is_personal_premium_active(member) else ""
         text += t.LEADERBOARD_ROW.format(
             rank=i, medal=medal,
             hero_name=f"{pm_icon}{member.hero_name}",
@@ -212,7 +212,7 @@ async def show_history(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
             await update.message.reply_text(
-                get_locale("ru").NOT_IN_GUILD, parse_mode="Markdown")
+                get_locale("en").NOT_IN_GUILD, parse_mode="Markdown")
             return
         t       = get_locale(user.language_code)
         guild   = guild_service.get_guild_by_id(db, user.active_guild_id)
@@ -221,7 +221,7 @@ async def show_history(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
         owner      = next((m for m in members if m.role == "OWNER"), None)
         admins     = [m for m in members if m.role == "ADMIN"]
-        owner_name = owner.user.hero_name if owner else "—"
+        owner_name = owner.user.hero_name if owner else t.NO_OWNER_PLACEHOLDER
         admin_names = [m.user.hero_name for m in admins]
         member_count = len(members)
 
@@ -234,12 +234,12 @@ async def show_history(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
     finally:
         db.close()
 
-    header  = f"📖 *История гильдии «{guild.title}»*\n\n"
-    header += "👥 *Состав:*\n"
-    header += f"  👑 {owner_name} — Владелец\n"
+    header  = t.HISTORY_HEADER.format(guild_title=guild.title)
+    header += t.HISTORY_MEMBERS_WORD
+    header += t.HISTORY_OWNER_LINE.format(owner_name=owner_name, owner_label=t.LABEL_OWNER)
     for name in admin_names:
-        header += f"  🛡 {name} — Администратор\n"
-    header += f"  ⚔️ Участников: {member_count}\n\n"
+        header += t.HISTORY_ADMIN_LINE.format(admin_name=name, admin_label=t.LABEL_ADMIN)
+    header += t.HISTORY_MEMBER_COUNT.format(count=member_count)
     header += "─────────────────\n\n"
 
     if not events_data:
@@ -248,7 +248,7 @@ async def show_history(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 
     text = header
     for ev_type, hero_name, quest_title, date_str in events_data:
-        tmpl = t.HISTORY_EVENT_TEMPLATES.get(ev_type, "▸ Событие")
+        tmpl = t.HISTORY_EVENT_TEMPLATES.get(ev_type, t.HISTORY_EVENT_FALLBACK)
         try:
             line = tmpl.format(hero_name=hero_name, quest_title=quest_title)
         except Exception:
@@ -264,7 +264,7 @@ async def show_members(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user or not user.active_guild_id:
             await update.message.reply_text(
-                get_locale("ru").NOT_IN_GUILD, parse_mode="Markdown")
+                get_locale("en").NOT_IN_GUILD, parse_mode="Markdown")
             return
         t       = get_locale(user.language_code)
         guild   = guild_service.get_guild_by_id(db, user.active_guild_id)
@@ -274,7 +274,7 @@ async def show_members(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         ms    = sorted(members,
                        key=lambda m: (order.get(m.role, 3), -m.user.reputation))
         data  = [
-            (m.role, m.user.hero_name, m.user.is_premium,
+            (m.role, m.user.hero_name, user_service.is_personal_premium_active(m.user),
              m.user.custom_emoji, m.user.reputation)
             for m in ms
         ]
@@ -284,7 +284,7 @@ async def show_members(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         db.close()
 
     badge = " 🏰" if gp else ""
-    text  = f"⚔️ *Состав гильдии «{title}{badge}»*\n\n"
+    text  = t.MEMBERS_HEADER.format(guild_title=title + badge)
     ri    = getattr(t, "ROLE_ICONS", {"OWNER": "👑", "ADMIN": "🛡", "MEMBER": "⚔️"})
 
     for role, hero_name, is_premium, custom_emoji, reputation in data:
@@ -298,7 +298,7 @@ async def show_help(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     db = get_session()
     try:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
-        t    = get_locale(user.language_code if user else "ru")
+        t    = get_locale(user.language_code if user else "en")
     finally:
         db.close()
     await update.message.reply_text(t.HELP_TEXT, parse_mode="Markdown")

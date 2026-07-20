@@ -2,7 +2,7 @@ from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import ContextTypes, CommandHandler
 from db.session import get_session
 from bot.services import guild_service, user_service
-from bot.locales import ru as default_t, get_locale
+from bot.locales import en as default_t, get_locale
 
 
 async def show_join_guild_intro(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -13,7 +13,7 @@ async def show_join_guild_intro(update: Update, context: ContextTypes.DEFAULT_TY
     else:
         target_message = update.message
 
-    t = get_locale("ru")
+    t = get_locale("en")
     if getattr(update, "effective_user", None):
         db = get_session()
         try:
@@ -40,7 +40,7 @@ async def on_bot_added_to_group(update: Update, context: ContextTypes.DEFAULT_TY
 
 async def register_guild_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if update.effective_chat.type == "private":
-        await update.message.reply_text("Эту команду нужно написать в группе.")
+        await update.message.reply_text(default_t.GUILD_CMD_GROUP_ONLY)
         return
     await _register_guild(update, context)
 
@@ -74,8 +74,7 @@ async def join_guild_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
     Также обновляет active_guild_id.
     """
     if update.effective_chat.type == "private":
-        await update.message.reply_text(
-            "Эту команду нужно написать в группе-гильдии.")
+        await update.message.reply_text(default_t.JOIN_CMD_GROUP_ONLY)
         return
 
     chat = update.effective_chat
@@ -83,25 +82,22 @@ async def join_guild_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
     try:
         guild = guild_service.get_guild_by_chat_id(db, chat.id)
         if not guild:
-            await update.message.reply_text(
-                "⚔️ Эта группа ещё не зарегистрирована.\n"
-                "Напиши /register_guild")
+            await update.message.reply_text(default_t.GUILD_NOT_REGISTERED_YET)
             return
 
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         if not user:
             bot_me = await context.bot.get_me()
             await update.message.reply_text(
-                f"⚔️ Сначала зарегистрируйся у бота в личке!\n"
-                f"Открой @{bot_me.username} и напиши /start")
+                default_t.JOIN_NEED_PRIVATE_REGISTER.format(bot_username=bot_me.username))
             return
 
         existing = user_service.get_membership(db, user.id, guild.id)
         if existing:
             user_service.set_active_guild(db, user, guild.id)
             await update.message.reply_text(
-                f"⚔️ *{user.hero_name}*, ты уже в гильдии «{guild.title}»!\n"
-                f"Активная гильдия обновлена ✅",
+                default_t.JOIN_ALREADY_MEMBER.format(
+                    hero_name=user.hero_name, guild_title=guild.title),
                 parse_mode="Markdown")
             return
 
@@ -127,7 +123,7 @@ async def join_guild_command(update: Update, context: ContextTypes.DEFAULT_TYPE)
         db.close()
 
     await update.message.reply_text(
-        f"⚔️ *{hero_name}* вступил в гильдию «{guild_title}»! ✅",
+        default_t.JOIN_SUCCESS_GROUP.format(hero_name=hero_name, guild_title=guild_title),
         parse_mode="Markdown")
 
     t = get_locale(user.language_code)

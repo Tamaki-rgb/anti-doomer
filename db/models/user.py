@@ -25,6 +25,13 @@ class User(Base):
     language_code: Mapped[str] = mapped_column(String(5), default="ru", nullable=False)
     onboarding_done: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     is_premium: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Личный Premium теперь не бессрочный, а на срок (по умолчанию 3 месяца).
+    # None + is_premium=True трактуется как "бессрочный" — так помечены
+    # премиумы, выданные ДО этого патча (обратная совместимость),
+    # чтобы у существующих пользователей никто ничего не отобрал.
+    premium_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    # Чтобы не дублировать напоминание "премиум скоро закончится" каждый день.
+    premium_expiry_notified: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # V3 Patch2 — косметика личного Premium
     custom_emoji: Mapped[str | None] = mapped_column(String(10), nullable=True)
     personal_note: Mapped[str | None] = mapped_column(String(60), nullable=True)

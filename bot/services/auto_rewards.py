@@ -84,7 +84,11 @@ def check_quest_rewards(db: Session, user: User, quest: Quest) -> dict:
             if _safe_grant_title(db, user.id, title_code):
                 info = get_title_info(db, title_code)
                 if info:
-                    new_titles.append({"code": title_code, "name": info.name})
+                    new_titles.append({
+                        "code": title_code,
+                        "name": info.name,
+                        "description": info.description,
+                    })
         if card_code:
             file_id = _safe_grant_card(db, user.id, card_code)
             if file_id:
@@ -93,6 +97,7 @@ def check_quest_rewards(db: Session, user: User, quest: Quest) -> dict:
                     new_cards.append({
                         "code": card_code,
                         "name": info.name,
+                        "description": info.description,
                         "file_id": file_id,
                     })
 
@@ -112,6 +117,7 @@ def check_leaderboard_rewards(db: Session, guild_id: int) -> list[dict]:
             rewarded.append({
                 "user_id": member.id,
                 "telegram_user_id": member.telegram_user_id,
+                "language_code": member.language_code,
                 "name": info.name if info else "top_guild",
                 "file_id": file_id,
             })
