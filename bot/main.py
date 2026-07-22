@@ -14,7 +14,7 @@ from bot.handlers.admin import (
     admin_panel, grant_premium, revoke_premium, grant_guild_premium_cmd,
     grant_title_cmd, grant_card_cmd, add_title_cmd, list_titles_cmd,
     list_cards_cmd, bot_stats, build_add_card_handler, whois, my_id,
-    build_admin_panel_handler, admin_menu_callback,
+    build_admin_panel_handler, admin_menu_callback, rewards_status,
 )
 from bot.handlers.inventory import my_titles, set_title_callback, my_cards, set_card_callback, set_emoji, set_emoji_callback, set_note
 from bot.handlers.donate import donate_menu, donate_callback, precheckout_handler, successful_payment_handler
@@ -27,6 +27,33 @@ logger = logging.getLogger(__name__)
 
 async def post_init(app: Application) -> None:
     start_scheduler(app)
+
+    # Автосидирование каталога титулов. Раньше единственным способом
+    # добавить титул/карточку в каталог был ручной /add_title или /add_card —
+    # ни разу не выполненный для кодов, на которые ссылается auto_rewards.py.
+    # Из-за этого автонаграды НИКОГДА не выдавались и НИКАКИХ уведомлений
+    # об этом не было — check_quest_rewards() тихо получал "код не найден"
+    # и молча ничего не делал. Титулы не требуют внешних ассетов, поэтому
+    # их можно безопасно и идемпотентно засеять на каждом старте.
+    from db.session import get_session
+    from bot.services.auto_rewards import seed_default_titles, get_missing_reward_codes
+    db = get_session()
+    try:
+        added = seed_default_titles(db)
+        missing = get_missing_reward_codes(db)
+    finally:
+        db.close()
+
+    if added:
+        logger.info("Каталог титулов: добавлено %d новых — %s", len(added), added)
+    if missing["cards"]:
+        logger.warning(
+            "ВНИМАНИЕ: %d кодов карточек отсутствуют в каталоге, их автонаграды "
+            "работать НЕ будут, пока не добавишь через /add_card <код> <Название> "
+            "+ картинка: %s. Подробности — команда /rewards_status.",
+            len(missing["cards"]), missing["cards"],
+        )
+
     logger.info("Anti-Doomer V3.3 запущен!")
 
 def main() -> None:
@@ -90,6 +117,7 @@ def main() -> None:
         ("list_titles",    list_titles_cmd),
         ("list_cards",     list_cards_cmd),
         ("bot_stats",      bot_stats),
+        ("rewards_status", rewards_status),
     ]:
         app.add_handler(CommandHandler(cmd, fn))
 

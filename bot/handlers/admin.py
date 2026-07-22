@@ -1,7 +1,25 @@
 """
 Админ-панель Anti-Doomer.
 Только для ADMIN_USER_ID.
-Поиск по: Telegram ID, @username, ответ на сообщение.
+Поиск пользователя по: Telegram ID, @username, ответ на сообщение.
+Поиск гильдии — ТОЛЬКО по отрицательному Telegram Chat ID (-100...).
+
+ВАЖНО (архитектура Premium):
+Personal Premium и Guild Premium — это ДВЕ ПОЛНОСТЬЮ НЕЗАВИСИМЫЕ ветки логики.
+- Personal Premium ищет ПОЛЬЗОВАТЕЛЯ по его Telegram ID (число, обычно положительное).
+- Guild Premium ищет ГИЛЬДИЮ по Telegram Chat ID группы (отрицательное число,
+  например -1001234567890) — НЕ через user.active_guild_id, а напрямую.
+Эти два флоу нигде не пересекаются и не используют общий
+`action.startswith("grant_premium")` — только явные `action == "grant_premium:personal"`
+и `action == "grant_premium:guild"`.
+
+ВАЖНО (SQLAlchemy Session):
+Ни один ORM-объект (User/Guild) не используется после того, как сессия,
+в которой он был загружен, закрыта (`db.close()`). Все нужные значения
+(имена, даты, ID) читаются из объекта ДО закрытия сессии и складываются
+в обычные переменные — дальше по коду используются только эти переменные.
+Если объект нужно изменить (grant_personal_premium, extend_premium) — это
+делается той же самой сессией, в которой объект был загружен, а не новой.
 """
 import os
 import time
@@ -41,11 +59,12 @@ def admin_only(func):
 
 async def _resolve_user(update: Update, context, db):
     """
-    Ищет пользователя по:
+    Ищет ПОЛЬЗОВАТЕЛЯ по:
     1. Ответу на сообщение (reply)
-    2. Telegram ID (числовой аргумент)
+    2. Telegram ID (числовой аргумент, положительный)
     3. @username
     Возвращает объект User или None.
+    Это ТОЛЬКО про пользователей — для гильдий см. guild_service.get_guild_by_chat_id.
     """
     from db.models.user import User
 
@@ -111,7 +130,9 @@ async def whois(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
                 if membership:
                     role_name = membership.role
 
-        premium_str = "👑 Да" if user.is_premium else "Нет"
+        premium_str = (
+            "👑 Да" if user_service.is_personal_premium_active(user) else "Нет"
+        )
         reg_date    = user.created_at.strftime("%d.%m.%Y")
         success_rate = (
             round(user.quests_done / (user.quests_done + user.quests_failed) * 100)
@@ -308,12 +329,12 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         return MAIN_MENU
 
     if action == "admin:grant_title":
-        await query.message.reply_text("Введите Telegram ID пользователя.")
+        await query.message.reply_text("👤 Введите Telegram ID пользователя.")
         context.user_data["admin_action"] = "grant_title"
         return AWAIT_TG_ID
 
     if action == "admin:grant_card":
-        await query.message.reply_text("Введите Telegram ID пользователя.")
+        await query.message.reply_text("👤 Введите Telegram ID пользователя.")
         context.user_data["admin_action"] = "grant_card"
         return AWAIT_TG_ID
 
@@ -324,6 +345,30 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         ])
         await query.message.reply_text("Что нужно выдать?", reply_markup=keyboard)
         return AWAIT_PREMIUM_SCOPE
+
+    # ── Personal Premium: спрашиваем Telegram ID ПОЛЬЗОВАТЕЛЯ ──
+    if action == "admin:premium:personal":
+        await query.message.reply_text(
+            "👤 *Personal Premium*\n\n"
+            "Введите Telegram ID пользователя (положительное число).\n"
+            "Пользователь может узнать свой ID командой /myid.",
+            parse_mode="Markdown")
+        context.user_data["admin_action"] = "grant_premium:personal"
+        return AWAIT_TG_ID
+
+    # ── Guild Premium: спрашиваем отрицательный Chat ID ГИЛЬДИИ ─
+    # НЕ через пользователя и НЕ через user.active_guild_id —
+    # гильдия ищется напрямую по её Telegram Chat ID.
+    if action == "admin:premium:guild":
+        await query.message.reply_text(
+            "🏰 *Guild Premium*\n\n"
+            "Введите Telegram Chat ID гильдии (группы) — "
+            "отрицательное число, например `-1001234567890`.\n\n"
+            "Chat ID можно узнать через любого бота-помощника "
+            "(например @getidsbot) прямо в группе.",
+            parse_mode="Markdown")
+        context.user_data["admin_action"] = "grant_premium:guild"
+        return AWAIT_TG_ID
 
     if action == "admin:repair_chat":
         await query.message.reply_text("Введите ID чата для восстановления.")
@@ -352,21 +397,29 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                 await query.message.reply_text("❌ Титул не найден.")
                 return MAIN_MENU
             result = grant_title(db, target_user.id, code)
+            # Читаем всё, что понадобится дальше, ПОКА сессия открыта —
+            # после db.close() объект target_user трогать нельзя.
+            hero_name        = target_user.hero_name
+            target_tg_id_int = target_user.telegram_user_id
+            language_code    = target_user.language_code
+            title_name       = title_info.name
+            title_description = title_info.description
         finally:
             db.close()
+
         if result is None:
-            await query.message.reply_text(f"⚠️ У {target_user.hero_name} уже есть этот титул.")
+            await query.message.reply_text(f"⚠️ У {hero_name} уже есть этот титул.")
         else:
-            await query.message.reply_text(f"✅ {target_user.hero_name} получил титул «{title_info.name}»!")
+            await query.message.reply_text(f"✅ {hero_name} получил титул «{title_name}»!")
             # Уведомляем пользователя о новом титуле
             try:
-                t = get_locale(target_user.language_code)
+                t = get_locale(language_code)
                 await context.bot.send_message(
-                    chat_id=target_user.telegram_user_id,
+                    chat_id=target_tg_id_int,
                     text=t.REWARD_SINGLE_TITLE.format(
-                        title_name=title_info.name,
-                        description_line=(f"\n📖 _{title_info.description}_"
-                                          if title_info.description else ""),
+                        title_name=title_name,
+                        description_line=(f"\n📖 _{title_description}_"
+                                          if title_description else ""),
                     ),
                     parse_mode="Markdown",
                 )
@@ -392,22 +445,30 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
                 await query.message.reply_text("❌ Карточка не найдена.")
                 return MAIN_MENU
             result = grant_card(db, target_user.id, code)
+            # Читаем всё, что понадобится дальше, ПОКА сессия открыта.
+            hero_name        = target_user.hero_name
+            target_tg_id_int = target_user.telegram_user_id
+            language_code    = target_user.language_code
+            card_name        = card_info.name
+            card_description = card_info.description
+            card_file_id     = card_info.image_file_id
         finally:
             db.close()
+
         if result is None:
-            await query.message.reply_text(f"⚠️ У {target_user.hero_name} уже есть эта карточка.")
+            await query.message.reply_text(f"⚠️ У {hero_name} уже есть эта карточка.")
         else:
-            await query.message.reply_text(f"✅ {target_user.hero_name} получил карточку «{card_info.name}»!")
+            await query.message.reply_text(f"✅ {hero_name} получил карточку «{card_name}»!")
             # Уведомляем пользователя о новой карточке
             try:
-                t = get_locale(target_user.language_code)
+                t = get_locale(language_code)
                 await context.bot.send_photo(
-                    chat_id=target_user.telegram_user_id,
-                    photo=card_info.image_file_id,
+                    chat_id=target_tg_id_int,
+                    photo=card_file_id,
                     caption=t.REWARD_SINGLE_CARD.format(
-                        card_name=card_info.name,
-                        description_line=(f"\n📖 _{card_info.description}_"
-                                          if card_info.description else ""),
+                        card_name=card_name,
+                        description_line=(f"\n📖 _{card_description}_"
+                                          if card_description else ""),
                     ),
                     parse_mode="Markdown",
                 )
@@ -416,117 +477,259 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         await _show_admin_menu(update, context)
         return MAIN_MENU
 
-    if action.startswith("admin:premium:"):
-        premium_type = action.split(":", 2)[2]
-        await query.message.reply_text("Введите Telegram ID пользователя.")
-        context.user_data["admin_action"] = f"grant_premium:{premium_type}"
-        return AWAIT_TG_ID
-
     return MAIN_MENU
 
+
+# ── admin_handle_text: диспетчер, каждая ветка — отдельная функция ──
 
 async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not is_admin(update.effective_user.id):
         return ConversationHandler.END
 
-    text = update.message.text or ""
+    text   = (update.message.text or "").strip()
     action = context.user_data.get("admin_action")
 
-    if action == "grant_title" or action == "grant_card" or action.startswith("grant_premium"):
-        if not text.lstrip("-").isdigit():
-            await update.message.reply_text("❌ Нужен Telegram ID в формате числа.")
-            await _show_admin_menu(update, context)
-            return MAIN_MENU
-        db = get_session()
-        try:
-            from db.models.user import User
-            user = db.query(User).filter(User.telegram_user_id == int(text)).first()
-        finally:
-            db.close()
-        if not user:
-            await update.message.reply_text("❌ Пользователь не найден.")
-            await _show_admin_menu(update, context)
-            return MAIN_MENU
-        context.user_data["admin_target_tg_id"] = text
-        if action == "grant_title":
-            await _show_catalog_buttons(update, context, "title")
-            return AWAIT_TITLE_CHOICE
-        if action == "grant_card":
-            await _show_catalog_buttons(update, context, "card")
-            return AWAIT_CARD_CHOICE
-        if action == "grant_premium:personal":
-            db = get_session()
-            try:
-                user = user_service.grant_personal_premium(db, user)
-                until_str = user.premium_until.strftime("%d.%m.%Y")
-                hero_name = user.hero_name
-            finally:
-                db.close()
-            await update.message.reply_text(
-                f"✅ {hero_name} получил Personal Premium до {until_str}!")
-            await _show_admin_menu(update, context)
-            return MAIN_MENU
-        if action == "grant_premium:guild":
-            db = get_session()
-            try:
-                if not user.active_guild_id:
-                    await update.message.reply_text("❌ У пользователя нет активной гильдии.")
-                    await _show_admin_menu(update, context)
-                    return MAIN_MENU
-                guild = guild_service.get_guild_by_id(db, user.active_guild_id)
-                if not guild:
-                    await update.message.reply_text("❌ Активная гильдия не найдена.")
-                    await _show_admin_menu(update, context)
-                    return MAIN_MENU
-                guild_service.extend_premium(db, guild, 30)
-            finally:
-                db.close()
-            await update.message.reply_text(f"✅ Гильдия «{guild.title}» получила Guild Premium!")
-            await _show_admin_menu(update, context)
-            return MAIN_MENU
+    if action == "grant_title":
+        return await _handle_grant_title_input(update, context, text)
+
+    if action == "grant_card":
+        return await _handle_grant_card_input(update, context, text)
+
+    if action == "grant_premium:personal":
+        return await _handle_grant_personal_premium_input(update, context, text)
+
+    if action == "grant_premium:guild":
+        return await _handle_grant_guild_premium_input(update, context, text)
 
     if action == "repair_chat":
-        try:
-            chat_id = int(text)
-        except ValueError:
-            await update.message.reply_text("❌ Нужен числовой ID чата.")
-            await _show_admin_menu(update, context)
-            return MAIN_MENU
-        context.chat_data.clear()
-        context.user_data.clear()
-        context.user_data["admin_repaired_chat_id"] = chat_id
-        await update.message.reply_text(f"✅ Состояние чата {chat_id} сброшено.")
-        await _show_admin_menu(update, context)
-        return MAIN_MENU
+        return await _handle_repair_chat_input(update, context, text)
 
     if action == "broadcast":
-        text_to_send = text
-        db = get_session()
-        try:
-            guilds = guild_service.get_all_guilds(db)
-        finally:
-            db.close()
-        success = 0
-        errors = 0
-        for guild in guilds:
-            try:
-                await context.bot.send_message(chat_id=guild.telegram_chat_id, text=text_to_send)
-                success += 1
-            except Exception:
-                errors += 1
-        await update.message.reply_text(f"📢 Рассылка завершена.\n\nУспешно: {success}\nОшибка: {errors}")
-        await _show_admin_menu(update, context)
-        return MAIN_MENU
+        return await _handle_broadcast_input(update, context, text)
 
     return MAIN_MENU
 
 
-# ── Premium ──────────────────────────────────────────────────
+async def _handle_grant_title_input(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    """Ожидаем положительный Telegram ID ПОЛЬЗОВАТЕЛЯ."""
+    if not text.isdigit():
+        await update.message.reply_text(
+            "❌ Нужен Telegram ID пользователя — положительное число.")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    tg_id = int(text)
+    db = get_session()
+    try:
+        from db.models.user import User
+        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        found = user is not None
+    finally:
+        db.close()
+
+    if not found:
+        await update.message.reply_text(f"❌ Пользователь с ID `{tg_id}` не найден.",
+                                        parse_mode="Markdown")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    context.user_data["admin_target_tg_id"] = tg_id
+    await _show_catalog_buttons(update, context, "title")
+    return AWAIT_TITLE_CHOICE
+
+
+async def _handle_grant_card_input(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    """Ожидаем положительный Telegram ID ПОЛЬЗОВАТЕЛЯ."""
+    if not text.isdigit():
+        await update.message.reply_text(
+            "❌ Нужен Telegram ID пользователя — положительное число.")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    tg_id = int(text)
+    db = get_session()
+    try:
+        from db.models.user import User
+        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        found = user is not None
+    finally:
+        db.close()
+
+    if not found:
+        await update.message.reply_text(f"❌ Пользователь с ID `{tg_id}` не найден.",
+                                        parse_mode="Markdown")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    context.user_data["admin_target_tg_id"] = tg_id
+    await _show_catalog_buttons(update, context, "card")
+    return AWAIT_CARD_CHOICE
+
+
+async def _handle_grant_personal_premium_input(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    """
+    Personal Premium — по Telegram ID ПОЛЬЗОВАТЕЛЯ.
+    Один и тот же db/user используются от начала и до конца — объект
+    никогда не покидает свою сессию, поэтому grant_personal_premium()
+    (который делает db.commit()+db.refresh(user) внутри) не падает.
+    """
+    if not text.isdigit():
+        await update.message.reply_text(
+            "❌ Нужен Telegram ID пользователя — положительное число.\n"
+            "Пользователь может узнать свой ID командой /myid.")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    tg_id = int(text)
+    db = get_session()
+    try:
+        from db.models.user import User
+        user = db.query(User).filter(User.telegram_user_id == tg_id).first()
+        if not user:
+            await update.message.reply_text(
+                f"❌ Пользователь с ID `{tg_id}` не найден.", parse_mode="Markdown")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+
+        user = user_service.grant_personal_premium(db, user)
+
+        # Всё, что понадобится ниже, читаем СЕЙЧАС, пока сессия открыта.
+        hero_name    = user.hero_name
+        until_str    = user.premium_until.strftime("%d.%m.%Y")
+        target_tg_id = user.telegram_user_id
+    finally:
+        db.close()
+
+    await update.message.reply_text(
+        f"✅ *{hero_name}* получил Personal Premium до *{until_str}*!",
+        parse_mode="Markdown")
+    try:
+        await context.bot.send_message(
+            chat_id=target_tg_id,
+            text=(
+                f"👑 *Тебе выдан Personal Premium до {until_str}!*\n\n"
+                "Ты теперь *Покровитель Авантюристов*.\n\n"
+                "Настрой: `/set_emoji` и `/set_note Твой девиз`"
+            ),
+            parse_mode="Markdown",
+        )
+    except Exception:
+        pass
+
+    await _show_admin_menu(update, context)
+    return MAIN_MENU
+
+
+async def _handle_grant_guild_premium_input(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    """
+    Guild Premium — по отрицательному Telegram Chat ID ГИЛЬДИИ.
+    НЕ ищет пользователя. НЕ использует user.active_guild_id.
+    Гильдия ищется напрямую по её Chat ID, полностью независимо от
+    того, кто её сейчас администрирует или в какой гильдии кто-то состоит.
+    """
+    cleaned = text.replace(" ", "")
+    if not cleaned.lstrip("-").isdigit() or not cleaned.startswith("-"):
+        await update.message.reply_text(
+            "❌ Нужен *отрицательный* Telegram Chat ID гильдии (группы),\n"
+            "например `-1001234567890`.\n\n"
+            "Chat ID группы можно узнать через бота-помощника вроде "
+            "@getidsbot прямо в группе.",
+            parse_mode="Markdown")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    chat_id = int(cleaned)
+    db = get_session()
+    try:
+        guild = guild_service.get_guild_by_chat_id(db, chat_id)
+        if not guild:
+            await update.message.reply_text(
+                f"❌ Гильдия с Chat ID `{chat_id}` не найдена.\n"
+                "Убедись, что группа уже зарегистрирована через /register_guild.",
+                parse_mode="Markdown")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+
+        guild = guild_service.extend_premium(db, guild, 30)
+
+        # Всё нужное читаем СЕЙЧАС, пока сессия открыта.
+        guild_title    = guild.title
+        guild_chat_id  = guild.telegram_chat_id
+        until_str      = (guild.premium_until.strftime("%d.%m.%Y")
+                          if guild.premium_until else "—")
+    finally:
+        db.close()
+
+    await update.message.reply_text(
+        f"✅ Гильдия «{guild_title}» получила Guild Premium до *{until_str}*!",
+        parse_mode="Markdown")
+    try:
+        await context.bot.send_message(
+            chat_id=guild_chat_id,
+            text=(
+                f"🏰 *Гильдии выдан Guild Premium до {until_str}!*\n\n"
+                "Доступны кастомные GIF и расширенная статистика гильдии."
+            ),
+            parse_mode="Markdown",
+        )
+    except Exception:
+        pass
+
+    await _show_admin_menu(update, context)
+    return MAIN_MENU
+
+
+async def _handle_repair_chat_input(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    try:
+        chat_id = int(text)
+    except ValueError:
+        await update.message.reply_text("❌ Нужен числовой ID чата.")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    context.chat_data.clear()
+    context.user_data.clear()
+    context.user_data["admin_repaired_chat_id"] = chat_id
+    await update.message.reply_text(f"✅ Состояние чата {chat_id} сброшено.")
+    await _show_admin_menu(update, context)
+    return MAIN_MENU
+
+
+async def _handle_broadcast_input(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> int:
+    db = get_session()
+    try:
+        guilds = guild_service.get_all_guilds(db)
+        chat_ids = [g.telegram_chat_id for g in guilds]
+    finally:
+        db.close()
+
+    success, errors = 0, 0
+    for chat_id in chat_ids:
+        try:
+            await context.bot.send_message(chat_id=chat_id, text=text)
+            success += 1
+        except Exception:
+            errors += 1
+
+    await update.message.reply_text(
+        f"📢 Рассылка завершена.\n\nУспешно: {success}\nОшибка: {errors}")
+    await _show_admin_menu(update, context)
+    return MAIN_MENU
+
+
+# ── Premium — командная версия (/grant_premium, /revoke_premium) ─
 
 @admin_only
 async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """Использование: /grant_premium ID [дней] (или ответом на сообщение).
-    По умолчанию — 90 дней (3 месяца), как и при обычной покупке."""
+    По умолчанию — 90 дней (3 месяца), как и при обычной покупке.
+    Это Personal Premium — по Telegram ID пользователя."""
     days = user_service.PERSONAL_PREMIUM_DEFAULT_DAYS
     if context.args and len(context.args) > 1 and context.args[1].isdigit():
         days = int(context.args[1])
@@ -566,6 +769,7 @@ async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 @admin_only
 async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Снимает Personal Premium — по Telegram ID пользователя."""
     db = get_session()
     try:
         user = await _resolve_user(update, context, db)
@@ -583,9 +787,13 @@ async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 @admin_only
 async def grant_guild_premium_cmd(
         update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Использование: /grant_guild_premium CHAT_ID [дней]
+    Guild Premium — по отрицательному Telegram Chat ID гильдии.
+    НЕ ищет пользователя, НЕ использует чью-либо active_guild_id."""
     if not context.args:
         await update.message.reply_text(
-            "Использование: `/grant_guild_premium CHAT_ID дней`",
+            "Использование: `/grant_guild_premium CHAT_ID дней`\n"
+            "CHAT_ID — отрицательное число, например `-1001234567890`.",
             parse_mode="Markdown")
         return
     try:
@@ -593,6 +801,10 @@ async def grant_guild_premium_cmd(
         days    = int(context.args[1]) if len(context.args) > 1 else 30
     except ValueError:
         await update.message.reply_text("❌ Неверный формат.")
+        return
+    if chat_id >= 0:
+        await update.message.reply_text(
+            "❌ Chat ID гильдии должен быть отрицательным числом (это группа, не пользователь).")
         return
 
     db = get_session()
@@ -602,13 +814,14 @@ async def grant_guild_premium_cmd(
             await update.message.reply_text(f"❌ Гильдия `{chat_id}` не найдена.",
                                             parse_mode="Markdown")
             return
-        guild_service.extend_premium(db, guild, days)
-        title = guild.title
+        guild = guild_service.extend_premium(db, guild, days)
+        title     = guild.title
+        until_str = guild.premium_until.strftime("%d.%m.%Y") if guild.premium_until else "—"
     finally:
         db.close()
 
     await update.message.reply_text(
-        f"✅ Гильдии *{title}* выдан Premium на {days} дней!",
+        f"✅ Гильдии *{title}* выдан Premium на {days} дней (до {until_str})!",
         parse_mode="Markdown")
 
 
@@ -863,6 +1076,57 @@ async def bot_stats(
         f"👑 Premium: *{premium}*",
         parse_mode="Markdown",
     )
+
+
+@admin_only
+async def rewards_status(
+        update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Показывает, какие коды титулов/карточек, используемые системой
+    автонаград (auto_rewards.check_quest_rewards), ещё НЕ заведены в
+    каталоге. Пока код отсутствует — соответствующая награда никогда не
+    выдаётся и уведомление о ней не приходит, БЕЗ каких-либо ошибок.
+    Титулы сеются автоматически при старте бота (см. bot/main.py post_init).
+    Карточки требуют реальной картинки — их нужно добавлять руками через
+    /add_card <код> <Название> (после команды прислать картинку).
+    """
+    from bot.services.auto_rewards import get_missing_reward_codes, REQUIRED_CARDS, REQUIRED_TITLES
+    db = get_session()
+    try:
+        missing = get_missing_reward_codes(db)
+    finally:
+        db.close()
+
+    total_titles = len(REQUIRED_TITLES)
+    total_cards  = len(REQUIRED_CARDS)
+    ok_titles    = total_titles - len(missing["titles"])
+    ok_cards     = total_cards - len(missing["cards"])
+
+    text = (
+        "🩺 *Каталог автонаград*\n\n"
+        f"🎖 Титулы: *{ok_titles}/{total_titles}* заведены\n"
+        f"🎴 Карточки: *{ok_cards}/{total_cards}* заведены\n\n"
+    )
+
+    if missing["titles"]:
+        text += "⚠️ *Отсутствуют титулы* (должны были засеяться автоматически " \
+                "при старте — если видишь их здесь, проверь логи):\n"
+        text += "\n".join(f"  `{c}`" for c in missing["titles"]) + "\n\n"
+
+    if missing["cards"]:
+        text += (
+            "❌ *Отсутствуют карточки* — их автонаграды НЕ работают, "
+            "пока не добавишь руками:\n"
+        )
+        for code in missing["cards"]:
+            name = REQUIRED_CARDS[code]
+            text += f"  `/add_card {code} {name}` _(+ прислать картинку)_\n"
+        text += "\n"
+
+    if not missing["titles"] and not missing["cards"]:
+        text += "✅ Всё заведено, автонаграды работают в полном объёме."
+
+    await update.message.reply_text(text, parse_mode="Markdown")
 
 
 def build_add_card_handler() -> ConversationHandler:

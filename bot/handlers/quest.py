@@ -1,4 +1,5 @@
 import math
+import logging
 from datetime import datetime, timedelta
 from telegram import Update, InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import (
@@ -10,6 +11,8 @@ from bot.services import user_service, quest_service, guild_service
 from bot.services.guild_service import get_votes_needed
 from bot.services.auto_rewards import check_quest_rewards, check_leaderboard_rewards
 from bot.locales import get_locale, menu_regex
+
+logger = logging.getLogger(__name__)
 from bot.utils.media import send_guild_gif
 from bot.services.media_service import get_random_guild_gif
 
@@ -718,8 +721,13 @@ async def handle_vote(
                 parse_mode="Markdown",
             )
     except Exception:
-        # Не критично — продолжаем
-        pass
+        # Раньше ошибка тут тонула бесследно (даже банальная опечатка в
+        # плейсхолдере локали навсегда осталась бы незамеченной).
+        # Теперь она хотя бы попадает в логи.
+        logger.exception(
+            "Не удалось отправить уведомление о наградах пользователю %s (квест %s)",
+            author_tg_id, quest_id,
+        )
 
     # Анонс в группу о полученных титулах
     for title_info in rewards.get("titles", []):
@@ -731,7 +739,10 @@ async def handle_vote(
                 parse_mode="Markdown",
             )
         except Exception:
-            pass
+            logger.exception(
+                "Не удалось анонсировать титул '%s' в группу гильдии (chat=%s)",
+                title_info.get('name'), guild_chat,
+            )
 
     # Лидерборд — топ-3 карточки
     for lb in lb_rewards:

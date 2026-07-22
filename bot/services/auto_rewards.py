@@ -30,10 +30,70 @@ from db.models.quest import Quest
 
 logger = logging.getLogger(__name__)
 
+# Титулы не требуют внешних ассетов (только код/название/описание),
+# поэтому их можно безопасно засеять автоматически при старте бота.
+REQUIRED_TITLES = {
+    "streak_champion":   ("Чемпион серии",       "Стрик 7 дней подряд"),
+    "streak_legend":     ("Легенда серии",       "Стрик 30 дней подряд"),
+    "hard_slayer":       ("Убийца сложных квестов", "5 квестов сложности Hard"),
+    "guild_veteran":     ("Ветеран гильдии",     "10 выполненных квестов"),
+    "centurion":         ("Центурион",           "100 выполненных квестов"),
+    "reputation_master": ("Мастер репутации",    "500 очков репутации"),
+    "level_max":         ("Легенда гильдии",     "Достигнут 5 уровень"),
+    "early_bird":        ("Ранняя пташка",        "Один из первых 10 в гильдии"),
+}
+
+# Карточки требуют реальную картинку (Telegram file_id), поэтому
+# автоматически их создать нельзя — только через /add_card с картинкой.
+# Список ниже используется только для диагностики (см. /rewards_status).
+REQUIRED_CARDS = {
+    "beginning":      "Первый квест",
+    "premium":        "Покровитель",
+    "streak_fire":    "Огонь серии (7 дней)",
+    "hard_diamond":   "Алмаз сложности (первый Hard)",
+    "veteran_shield": "Щит ветерана (10 квестов)",
+    "legend_crown":   "Корона легенды (25 квестов)",
+    "top_guild":      "Топ-3 гильдии",
+}
+
+
+def seed_default_titles(db: Session) -> list[str]:
+    """
+    Добавляет в каталог все титулы из REQUIRED_TITLES, которых там ещё нет.
+    Идемпотентно — безопасно вызывать при каждом старте бота.
+    Возвращает список кодов, которые были добавлены (для лога).
+    """
+    from bot.services.title_service import add_title_to_catalog, get_title_info
+    added = []
+    for code, (name, description) in REQUIRED_TITLES.items():
+        if not get_title_info(db, code):
+            add_title_to_catalog(db, code, name, description)
+            added.append(code)
+    return added
+
+
+def get_missing_reward_codes(db: Session) -> dict:
+    """
+    Возвращает {"titles": [...], "cards": [...]} — коды наград, которые
+    используются в check_quest_rewards(), но отсутствуют в каталоге.
+    Пока код отсутствует, соответствующая награда НИКОГДА не будет выдана
+    и уведомление о ней не придёт — это НЕ ошибка, а не хватает данных.
+    Используется командой /rewards_status в админ-панели.
+    """
+    from bot.services.title_service import get_title_info, get_card_info
+    missing_titles = [c for c in REQUIRED_TITLES if not get_title_info(db, c)]
+    missing_cards  = [c for c in REQUIRED_CARDS if not get_card_info(db, c)]
+    return {"titles": missing_titles, "cards": missing_cards}
+
 
 def _safe_grant_title(db: Session, user_id: int, code: str) -> bool:
     from bot.services.title_service import grant_title, get_title_info
     if not get_title_info(db, code):
+        logger.warning(
+            "auto_rewards: титул с кодом '%s' не найден в каталоге — "
+            "награда НЕ выдана. Добавь его через /add_title %s <Название>",
+            code, code,
+        )
         return False
     return grant_title(db, user_id, code) is not None
 
@@ -42,6 +102,11 @@ def _safe_grant_card(db: Session, user_id: int, code: str) -> str | None:
     from bot.services.title_service import grant_card, get_card_info
     info = get_card_info(db, code)
     if not info:
+        logger.warning(
+            "auto_rewards: карточка с кодом '%s' не найдена в каталоге — "
+            "награда НЕ выдана. Добавь её через /add_card %s <Название> + картинка",
+            code, code,
+        )
         return None
     result = grant_card(db, user_id, code)
     return info.image_file_id if result is not None else None
