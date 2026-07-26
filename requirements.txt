@@ -1,7 +1,6 @@
-python-telegram-bot
-sqlalchemy
-alembic
-psycopg2-binary
-apscheduler
-python-dotenv
-openpyxl>=3.1.2
+python-telegram-bot==22.8
+SQLAlchemy==2.0.51
+alembic==1.18.5
+psycopg2-binary==2.9.12
+apscheduler==3.11.3
+python-dotenv==1.2.2

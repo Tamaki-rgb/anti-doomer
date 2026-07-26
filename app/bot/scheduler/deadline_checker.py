@@ -1,0 +1,244 @@
+"""
+Планировщик фоновых задач: проверка дедлайнов, напоминания, ежедневный
+чек-ин, еженедельный отчёт, истечение Premium, напоминание неактивным.
+
+Логика та же, что в оригинале (включая уже исправленный ранее баг с
+таймзоной ОС вместо явного `TIMEZONE` из конфига — сохранён как есть,
+это было верное решение). Отличие — session_scope() вместо get_session()
+и прямые запросы вынесены в quest_service/user_service.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup
+from telegram.ext import Application
+from apscheduler.schedulers.asyncio import AsyncIOScheduler
+
+from app.bot.keyboards.commitments import build_checkin_keyboard
+from app.bot.locales import get_locale
+from app.config import TIMEZONE
+from app.db.session import session_scope
+from app.domain import balance
+from app.services import commitment_service, guild_service, quest_service, user_service
+
+logger = logging.getLogger(__name__)
+
+
+def get_scheduler_timezone() -> ZoneInfo:
+    """
+    Явная таймзона из конфига, а не таймзона ОС на момент старта процесса
+    (в Docker-контейнере это почти всегда UTC — cron "hour=9" срабатывал бы
+    в 9:00 UTC, т.е. в 14:00 по Алматы). Некорректное имя в ENV — падаем с
+    понятной ошибкой при старте, а не тихо уезжаем на UTC.
+    """
+    try:
+        return ZoneInfo(TIMEZONE)
+    except Exception as e:
+        raise RuntimeError(
+            f"Некорректная таймзона TIMEZONE={TIMEZONE!r}. Ожидается имя из базы IANA, "
+            f"например 'Asia/Almaty' или 'Europe/Moscow'. Исходная ошибка: {e}"
+        ) from e
+
+
+async def check_deadlines(app: Application) -> None:
+    with session_scope() as db:
+        overdue = quest_service.get_overdue_unnotified(db)
+        notifications = []
+        for quest in overdue:
+            user = quest.user
+            t = get_locale(user.language_code)
+            notifications.append((user.telegram_user_id, t.QUEST_DEADLINE_NOTIFICATION.format(quest_title=quest.title), quest.id))
+            quest_service.mark_notified(db, quest)
+
+    for chat_id, text, quest_id in notifications:
+        keyboard = InlineKeyboardMarkup([[
+            InlineKeyboardButton("✅ Квест завершён", callback_data=f"quest_done:{quest_id}"),
+            InlineKeyboardButton("❌ Провалено", callback_data=f"quest_fail:{quest_id}"),
+        ]])
+        try:
+            await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown", reply_markup=keyboard)
+        except Exception as e:
+            logger.warning("Deadline notify error %s: %s", chat_id, e)
+
+
+async def check_reminders(app: Application) -> None:
+    now = datetime.now()
+    notifications = []
+    with session_scope() as db:
+        for hours, attr in [(24, "QUEST_REMINDER_24H"), (1, "QUEST_REMINDER_1H")]:
+            window_start = now + timedelta(hours=hours) - timedelta(minutes=5)
+            window_end = now + timedelta(hours=hours) + timedelta(minutes=5)
+            for quest in quest_service.get_quests_in_deadline_window(db, window_start, window_end):
+                user = quest.user
+                t = get_locale(user.language_code)
+                text = getattr(t, attr).format(quest_title=quest.title)
+                notifications.append((user.telegram_user_id, text))
+
+    for chat_id, text in notifications:
+        try:
+            await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning("Reminder error %s: %s", chat_id, e)
+
+
+async def send_daily_checkin(app: Application) -> None:
+    with session_scope() as db:
+        chat_ids = [g.telegram_chat_id for g in guild_service.get_all_guilds(db)]
+
+    text = get_locale("ru").GROUP_DAILY_CHECKIN
+    for chat_id in chat_ids:
+        try:
+            await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning("Daily checkin error %s: %s", chat_id, e)
+
+
+async def send_weekly_report(app: Application) -> None:
+    reports = []
+    with session_scope() as db:
+        for guild in guild_service.get_all_guilds(db):
+            members = user_service.get_guild_leaderboard(db, guild.id)
+            completed = quest_service.get_weekly_completed(db, guild.id)
+            if not members or not completed:
+                continue
+            hero_week = members[0]
+            streak_hero = max(members, key=lambda u: u.current_streak)
+            active_hero = max(members, key=lambda u: u.quests_done)
+            reports.append(dict(
+                chat_id=guild.telegram_chat_id, guild_title=guild.title,
+                hero_week=hero_week.hero_name, points_week=hero_week.reputation,
+                streak_hero=streak_hero.hero_name, streak=streak_hero.current_streak,
+                active_hero=active_hero.hero_name, quests_count=active_hero.quests_done,
+                total_quests=len(completed),
+            ))
+
+    t = get_locale("ru")
+    for r in reports:
+        try:
+            await app.bot.send_message(chat_id=r["chat_id"], text=t.GROUP_WEEKLY_REPORT.format(**r), parse_mode="Markdown")
+        except Exception as e:
+            logger.warning("Weekly report error %s: %s", r["chat_id"], e)
+
+
+async def check_premium_expiry(app: Application) -> None:
+    """
+    Раз в день: 1) напоминает о скором истечении Personal Premium
+    (в пределах balance.PREMIUM_EXPIRY_WARNING_DAYS), 2) автоматически
+    снимает Premium у тех, у кого срок уже истёк, и уведомляет об этом.
+    """
+    expiring_notifications, expired_notifications = [], []
+
+    with session_scope() as db:
+        for user in user_service.get_expiring_premium_users(db):
+            t = get_locale(user.language_code)
+            until_str = user.premium_until.strftime("%d.%m.%Y")
+            expiring_notifications.append((user.telegram_user_id, t.PERSONAL_PREMIUM_EXPIRING_SOON.format(until=until_str)))
+            user_service.mark_premium_expiry_notified(db, user)
+
+        for user in user_service.get_expired_premium_users(db):
+            t = get_locale(user.language_code)
+            expired_notifications.append((user.telegram_user_id, t.PERSONAL_PREMIUM_EXPIRED))
+            user_service.revoke_personal_premium(db, user)
+
+    for chat_id, text in expiring_notifications:
+        try:
+            await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning("Premium expiry warning error %s: %s", chat_id, e)
+
+    for chat_id, text in expired_notifications:
+        try:
+            await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
+        except Exception as e:
+            logger.warning("Premium expired notify error %s: %s", chat_id, e)
+
+
+async def send_inactive_reminder(app: Application) -> None:
+    with session_scope() as db:
+        notifications = [
+            (u.telegram_user_id, u.hero_name)
+            for u in user_service.get_inactive_users(db)
+        ]
+
+    for chat_id, hero_name in notifications:
+        try:
+            await app.bot.send_message(
+                chat_id=chat_id,
+                text=(
+                    f"⚔️ *{hero_name}*, гильдия скучает по тебе!\n\n"
+                    "Ты не выполнял квесты уже несколько дней.\nТвой стрик ждёт восстановления. Возвращайся! 💪"
+                ),
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            logger.warning("Inactive reminder error %s: %s", chat_id, e)
+
+
+async def send_commitment_checkins(app: Application) -> None:
+    """
+    Ежедневно в balance.COMMITMENT_CHECKIN_HOUR:00 — для КАЖДОГО активного
+    обязательства КАЖДОГО пользователя создаёт сегодняшний PENDING-лог (если
+    его ещё нет) и шлёт вопрос Да/Нет/Напомнить в личку (см. диалог с
+    пользователем — чек-ин в личку, короткое групповое уведомление уже после
+    ответа, в commitments.py::commitment_answer_callback).
+
+    Известное ограничение: единое время для всех (не персональное) — принятое
+    решение ради нагрузки на сервер, см. PROGRESS.md.
+    """
+    from app.domain.enums import CommitmentLogStatus
+
+    notifications = []
+    with session_scope() as db:
+        for commitment in commitment_service.get_all_active_commitments_for_checkin(db):
+            log = commitment_service.create_pending_log(db, commitment.id)
+            if log is None:
+                continue  # лог на сегодня уже существует — джоба уже отработала
+            user = user_service.get_user_by_id(db, commitment.user_id)
+            if not user:
+                continue
+            notifications.append((user.telegram_user_id, user.language_code, commitment.id, commitment.title))
+
+    for telegram_user_id, lang, commitment_id, title in notifications:
+        t = get_locale(lang)
+        keyboard = build_checkin_keyboard(commitment_id, t, with_snooze=True)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id, text=t.COMMIT_CHECKIN_QUESTION.format(title=title),
+                parse_mode="Markdown", reply_markup=keyboard,
+            )
+        except Exception as e:
+            logger.warning("Commitment checkin error %s: %s", telegram_user_id, e)
+
+
+async def commitment_midnight_sweep(app: Application) -> None:
+    """
+    Полночь: любое обязательство, на которое так и не ответили сегодня,
+    молча переводится в "нет" и теряет стрик — без обвиняющего уведомления
+    (см. commitment_service.sweep_expired_pending и философию АнтиДумера).
+    """
+    with session_scope() as db:
+        affected = commitment_service.sweep_expired_pending(db)
+    if affected:
+        logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(affected))
+
+
+def start_scheduler(app: Application) -> AsyncIOScheduler:
+    scheduler = AsyncIOScheduler(timezone=get_scheduler_timezone())
+    scheduler.add_job(check_deadlines, "interval", minutes=1, args=[app], id="deadline_checker")
+    scheduler.add_job(check_reminders, "interval", minutes=5, args=[app], id="reminder_checker")
+    scheduler.add_job(send_daily_checkin, "cron", hour=9, minute=0, args=[app], id="daily_checkin")
+    scheduler.add_job(send_weekly_report, "cron", day_of_week="mon", hour=10, minute=0, args=[app], id="weekly_report")
+    scheduler.add_job(send_inactive_reminder, "cron", hour=18, minute=0, args=[app], id="inactive_reminder")
+    scheduler.add_job(check_premium_expiry, "cron", hour=10, minute=30, args=[app], id="premium_expiry_checker")
+    scheduler.add_job(
+        send_commitment_checkins, "cron",
+        hour=balance.COMMITMENT_CHECKIN_HOUR, minute=balance.COMMITMENT_CHECKIN_MINUTE,
+        args=[app], id="commitment_checkins",
+    )
+    scheduler.add_job(commitment_midnight_sweep, "cron", hour=0, minute=0, args=[app], id="commitment_midnight_sweep")
+    scheduler.start()
+    logger.info("Планировщик запущен.")
+    return scheduler

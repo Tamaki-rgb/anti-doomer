@@ -1,0 +1,157 @@
+import logging
+
+from telegram.ext import (
+    Application, CallbackQueryHandler, CommandHandler,
+    MessageHandler, PreCheckoutQueryHandler, filters,
+)
+
+from app.bot.handlers.admin import (
+    add_card_cmd, add_title_cmd, admin_menu_callback, admin_panel,
+    bot_stats, build_add_card_handler, build_admin_panel_handler,
+    grant_card_cmd, grant_guild_premium_cmd, grant_premium, grant_title_cmd,
+    list_cards_cmd, list_titles_cmd, my_id, revoke_premium, rewards_status, whois,
+)
+from app.bot.handlers.commitments import (
+    build_commit_add_handler, commitment_answer_callback, commitment_back_callback,
+    commitment_delete_confirm_callback, commitment_delete_execute_callback,
+    commitment_open_callback, commitments_menu,
+)
+from app.bot.handlers.donate import (
+    donate_callback, donate_menu, precheckout_handler, successful_payment_handler,
+)
+from app.bot.handlers.guild import (
+    join_guild_command, on_bot_added_to_group, register_guild_command, show_join_guild_intro,
+)
+from app.bot.handlers.guild_manage import (
+    build_upload_gif_handler, delete_gif, demote_user, guild_info,
+    guild_stats, my_gifs, promote_user,
+)
+from app.bot.handlers.inventory import (
+    my_cards, my_titles, set_card_callback, set_emoji, set_emoji_callback,
+    set_note, set_title_callback,
+)
+from app.bot.handlers.profile import (
+    guild_history_callback, guild_switch_callback, open_profile_callback,
+    profile_pets_callback, profile_stats_callback, show_help, show_history,
+    show_leaderboard, show_members, show_profile, show_stats,
+)
+from app.bot.handlers.quest import (
+    build_quest_handler, build_quest_result_handler, handle_support_cheer,
+    handle_vote, my_quests,
+)
+from app.bot.handlers.registration import (
+    build_registration_handler, switch_guild_callback,
+)
+from app.bot.handlers.settings import build_settings_handler
+from app.bot.locales import check_locale_completeness, menu_regex
+from app.bot.scheduler.deadline_checker import start_scheduler
+from app.config import BOT_TOKEN
+from app.db.session import session_scope
+from app.services import rewards_service
+
+logging.basicConfig(format="%(asctime)s — %(name)s — %(levelname)s — %(message)s", level=logging.INFO)
+logger = logging.getLogger(__name__)
+
+
+async def post_init(app: Application) -> None:
+    scheduler = start_scheduler(app)
+    # Сохраняем инстанс планировщика, чтобы хендлеры (например, "напомнить
+    # позже" в обязательствах) могли ставить одноразовые джобы на него —
+    # см. app/bot/handlers/commitments.py::_schedule_snooze_reminder.
+    app.bot_data["scheduler"] = scheduler
+
+    check_locale_completeness()
+
+    # Автосидирование каталога титулов. Титулы не требуют внешних ассетов,
+    # поэтому их можно безопасно и идемпотентно засеять на каждом старте.
+    # Карточки — НЕ сидируются (нужна реальная картинка через /add_card),
+    # см. app/services/rewards_service.py.
+    with session_scope() as db:
+        added = rewards_service.seed_default_titles(db)
+        missing = rewards_service.get_missing_reward_codes(db)
+
+    if added:
+        logger.info("Каталог титулов: добавлено %d новых — %s", len(added), added)
+    if missing["cards"]:
+        logger.warning(
+            "ВНИМАНИЕ: %d кодов карточек отсутствуют в каталоге, их автонаграды работать НЕ будут, "
+            "пока не добавишь через /add_card <код> <Название> + картинка: %s. "
+            "Подробности — команда /rewards_status.",
+            len(missing["cards"]), missing["cards"],
+        )
+
+    logger.info("Anti-Doomer (пересобранная архитектура) запущен!")
+
+
+def main() -> None:
+    app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
+
+    app.add_handler(build_registration_handler())
+    app.add_handler(build_settings_handler())
+    app.add_handler(build_quest_handler())
+    app.add_handler(build_quest_result_handler())
+    app.add_handler(build_upload_gif_handler())
+    app.add_handler(build_add_card_handler())
+    app.add_handler(build_admin_panel_handler())
+    app.add_handler(build_commit_add_handler())
+
+    app.add_handler(CallbackQueryHandler(handle_vote, pattern=r"^vote_(yes|no):\d+$"))
+    app.add_handler(CallbackQueryHandler(show_join_guild_intro, pattern=r"^join_guild_intro$"))
+    app.add_handler(CallbackQueryHandler(open_profile_callback, pattern=r"^open_profile$"))
+    app.add_handler(CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:"))
+    app.add_handler(CallbackQueryHandler(handle_support_cheer, pattern=r"^support_cheer:\d+:\d+$"))
+    app.add_handler(CallbackQueryHandler(switch_guild_callback, pattern=r"^switch_guild:"))
+    app.add_handler(CallbackQueryHandler(set_title_callback, pattern=r"^set_title:"))
+    app.add_handler(CallbackQueryHandler(set_card_callback, pattern=r"^set_card:"))
+    app.add_handler(CallbackQueryHandler(set_emoji_callback, pattern=r"^set_emoji:"))
+    app.add_handler(CallbackQueryHandler(donate_callback, pattern=r"^donate:"))
+
+    # Профиль — статистика/настройки/питомцы теперь инлайн-кнопками под самим профилем
+    app.add_handler(CallbackQueryHandler(profile_stats_callback, pattern=r"^profile:stats$"))
+    app.add_handler(CallbackQueryHandler(profile_pets_callback, pattern=r"^profile:pets$"))
+    # profile:settings — точка входа в build_settings_handler(), см. settings.py
+
+    # Гильдия — история/смена гильдии инлайн-кнопками под лидербордом
+    app.add_handler(CallbackQueryHandler(guild_history_callback, pattern=r"^guild:history$"))
+    app.add_handler(CallbackQueryHandler(guild_switch_callback, pattern=r"^guild:switch$"))
+
+    # Ежедневные обязательства
+    app.add_handler(CallbackQueryHandler(commitment_open_callback, pattern=r"^commit_open:\d+$"))
+    app.add_handler(CallbackQueryHandler(commitment_back_callback, pattern=r"^commit_back$"))
+    app.add_handler(CallbackQueryHandler(commitment_delete_confirm_callback, pattern=r"^commit_del:\d+$"))
+    app.add_handler(CallbackQueryHandler(commitment_delete_execute_callback, pattern=r"^commit_del_yes:\d+$"))
+    app.add_handler(CallbackQueryHandler(commitment_answer_callback, pattern=r"^commit_ans:\d+:(yes|no|snooze)$"))
+
+    # Главное меню (см. app/bot/keyboards/common.py — упрощённая раскладка)
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_MY_QUESTS")), my_quests))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_COMMITMENTS")), commitments_menu))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_GUILD")), show_leaderboard))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_PROFILE")), show_profile))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_SUPPORT")), donate_menu))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_HELP")), show_help))
+    app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_bot_added_to_group))
+    app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
+
+    for cmd, fn in [
+        ("help", show_help), ("stats", show_stats), ("members", show_members),
+        ("guild_info", guild_info), ("guild_stats", guild_stats),
+        ("promote", promote_user), ("demote", demote_user),
+        ("my_gifs", my_gifs), ("delete_gif", delete_gif),
+        ("my_titles", my_titles), ("my_cards", my_cards),
+        ("set_emoji", set_emoji), ("set_note", set_note),
+        ("myid", my_id), ("join", join_guild_command), ("register_guild", register_guild_command),
+        ("whois", whois), ("grant_premium", grant_premium), ("revoke_premium", revoke_premium),
+        ("grant_guild_premium", grant_guild_premium_cmd),
+        ("grant_title", grant_title_cmd), ("grant_card", grant_card_cmd),
+        ("add_title", add_title_cmd), ("list_titles", list_titles_cmd), ("list_cards", list_cards_cmd),
+        ("bot_stats", bot_stats), ("rewards_status", rewards_status),
+        ("commitments", commitments_menu), ("history", show_history), ("leaderboard", show_leaderboard),
+    ]:
+        app.add_handler(CommandHandler(cmd, fn))
+
+    app.add_handler(PreCheckoutQueryHandler(precheckout_handler))
+    app.run_polling(drop_pending_updates=True)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,271 @@
+"""
+Сервис пользователя.
+
+Отличия от оригинального `bot/services/user_service.py`:
+- функции больше не вызывают `db.commit()`/`db.refresh()` — коммит происходит
+  один раз на границе `session_scope()` (см. app/db/session.py). Там, где
+  вызывающему коду нужен id нового объекта сразу же (например, регистрация
+  сразу создаёт Membership), используется `db.flush()`.
+- нет работы с legacy `user.guild_id` — только `active_guild_id` + `memberships`.
+- уровень считается через `app/domain/balance.level_for_xp`, а не хардкодом.
+- премиум-константы читаются из `app/domain/balance`, а не объявлены заново.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.db.models.guild import Guild
+from app.db.models.membership import Membership
+from app.db.models.user import User
+from app.domain import balance
+from app.domain.enums import GuildRole
+
+
+def get_user_by_telegram_id(db: Session, telegram_user_id: int) -> User | None:
+    return db.scalar(select(User).where(User.telegram_user_id == telegram_user_id))
+
+
+def get_user_by_hero_name(db: Session, hero_name: str) -> User | None:
+    return db.scalar(select(User).where(User.hero_name == hero_name))
+
+
+def get_user_by_id(db: Session, user_id: int) -> User | None:
+    return db.get(User, user_id)
+
+
+def create_user(
+    db: Session, telegram_user_id: int, hero_name: str, motivation: str,
+    main_goal: str, language_code: str = "ru",
+) -> User:
+    user = User(
+        telegram_user_id=telegram_user_id, hero_name=hero_name,
+        motivation=motivation, main_goal=main_goal, language_code=language_code,
+    )
+    db.add(user)
+    db.flush()  # нужен user.id сразу для последующего join_guild в том же scope
+    return user
+
+
+def join_guild(db: Session, user: User, guild: Guild, role: str = GuildRole.MEMBER.value) -> Membership:
+    existing = db.scalar(
+        select(Membership).where(Membership.user_id == user.id, Membership.guild_id == guild.id)
+    )
+    if existing:
+        return existing
+
+    membership = Membership(user_id=user.id, guild_id=guild.id, role=role)
+    db.add(membership)
+    user.active_guild_id = guild.id
+    db.flush()
+    return membership
+
+
+def set_active_guild(db: Session, user: User, guild_id: int) -> User:
+    user.active_guild_id = guild_id
+    return user
+
+
+def ensure_active_guild(db: Session, user: User) -> bool:
+    """Если у пользователя нет активной гильдии, но есть membership — восстанавливает. Возвращает, есть ли теперь активная гильдия."""
+    if user.active_guild_id is not None:
+        return True
+
+    latest_membership = db.scalar(
+        select(Membership)
+        .where(Membership.user_id == user.id)
+        .order_by(Membership.id.desc())
+    )
+    if not latest_membership:
+        return False
+
+    user.active_guild_id = latest_membership.guild_id
+    return True
+
+
+def get_user_guilds(db: Session, user: User) -> list[Membership]:
+    return list(db.scalars(select(Membership).where(Membership.user_id == user.id)))
+
+
+def get_membership(db: Session, user_id: int, guild_id: int) -> Membership | None:
+    return db.scalar(
+        select(Membership).where(Membership.user_id == user_id, Membership.guild_id == guild_id)
+    )
+
+
+def set_role(db: Session, membership: Membership, role: str) -> Membership:
+    membership.role = role
+    return membership
+
+
+# ── Прогресс: XP, репутация, уровень, стрик ──────────────────
+
+def add_reputation_and_xp(db: Session, user: User, points: int, xp: int) -> User:
+    """
+    Начисляет уже ИТОГОВЫЕ (после применения эффектов снаряжения/питомцев,
+    см. app/domain/effects.py) очки репутации и XP, пересчитывает уровень.
+    Вызывающая сторона (quest_service) отвечает за то, чтобы points/xp сюда
+    приходили уже с учётом бонусов — этот сервис их не пересчитывает.
+    """
+    user.reputation += points
+    user.xp += xp
+    user.quests_done += 1
+    user.level = balance.level_for_xp(user.xp)
+    return user
+
+
+def add_commitment_xp(db: Session, user: User, xp: int) -> User:
+    """
+    Начисление XP за выполненное ежедневное обязательство. Намеренно ОТДЕЛЬНАЯ
+    функция от add_reputation_and_xp(): та инкрементирует user.quests_done
+    (счётчик именно квестов, используется в достижениях/статистике квестов) —
+    обязательства на него влиять не должны, это независимая система.
+    """
+    user.xp += xp
+    user.level = balance.level_for_xp(user.xp)
+    return user
+
+
+def increment_failed(db: Session, user: User) -> User:
+    user.quests_failed += 1
+    return user
+
+
+def update_streak(db: Session, user: User) -> User:
+    today = date.today()
+    if user.last_completed_date:
+        delta = (today - user.last_completed_date).days
+        if delta == 1:
+            user.current_streak += 1
+        elif delta > 1:
+            user.current_streak = 1
+        # delta == 0 — уже выполнял сегодня, стрик не меняем
+    else:
+        user.current_streak = 1
+
+    if user.current_streak > user.best_streak:
+        user.best_streak = user.current_streak
+
+    user.last_completed_date = today
+    return user
+
+
+def get_guild_leaderboard(db: Session, guild_id: int) -> list[User]:
+    return list(
+        db.scalars(
+            select(User)
+            .join(Membership, Membership.user_id == User.id)
+            .where(Membership.guild_id == guild_id)
+            .order_by(User.reputation.desc())
+        )
+    )
+
+
+def get_display_name(user: User) -> str:
+    """Имя героя с premium-эмодзи, если он активен — единая точка форматирования."""
+    if is_personal_premium_active(user) and user.custom_emoji:
+        return f"{user.custom_emoji} {user.hero_name}"
+    return user.hero_name
+
+
+# ── Личный Premium со сроком действия ─────────────────────────
+
+def is_personal_premium_active(user: User) -> bool:
+    """premium_until is None + is_premium=True => бессрочный (старые выдачи до введения срока)."""
+    if not user.is_premium:
+        return False
+    if user.premium_until is None:
+        return True
+    return user.premium_until > datetime.now()
+
+
+def grant_personal_premium(
+    db: Session, user: User, days: int = balance.PERSONAL_PREMIUM_DEFAULT_DAYS,
+) -> User:
+    now = datetime.now()
+    if user.is_premium and user.premium_until and user.premium_until > now:
+        user.premium_until = user.premium_until + timedelta(days=days)
+    else:
+        user.premium_until = now + timedelta(days=days)
+    user.is_premium = True
+    user.premium_expiry_notified = False
+    return user
+
+
+def revoke_personal_premium(db: Session, user: User) -> User:
+    user.is_premium = False
+    user.premium_until = None
+    user.premium_expiry_notified = False
+    return user
+
+
+def get_expiring_premium_users(
+    db: Session, within_days: int = balance.PREMIUM_EXPIRY_WARNING_DAYS,
+) -> list[User]:
+    now = datetime.now()
+    soon = now + timedelta(days=within_days)
+    return list(
+        db.scalars(
+            select(User).where(
+                User.is_premium.is_(True),
+                User.premium_until.isnot(None),
+                User.premium_until > now,
+                User.premium_until <= soon,
+                User.premium_expiry_notified.is_(False),
+            )
+        )
+    )
+
+
+def get_expired_premium_users(db: Session) -> list[User]:
+    now = datetime.now()
+    return list(
+        db.scalars(
+            select(User).where(
+                User.is_premium.is_(True),
+                User.premium_until.isnot(None),
+                User.premium_until <= now,
+            )
+        )
+    )
+
+
+def update_hero_name(db: Session, user: User, new_name: str) -> User:
+    user.hero_name = new_name
+    return user
+
+
+def update_main_goal(db: Session, user: User, new_goal: str) -> User:
+    user.main_goal = new_goal
+    return user
+
+
+def update_language(db: Session, user: User, language_code: str) -> User:
+    user.language_code = language_code
+    return user
+
+
+def set_custom_emoji(db: Session, user: User, emoji: str) -> User:
+    user.custom_emoji = emoji
+    return user
+
+
+def set_personal_note(db: Session, user: User, note: str) -> User:
+    user.personal_note = note
+    return user
+
+
+def get_inactive_users(db: Session, days: int = balance.INACTIVE_MEMBER_WARNING_DAYS) -> list[User]:
+    threshold = date.today() - timedelta(days=days)
+    return list(
+        db.scalars(
+            select(User).where(User.last_completed_date <= threshold, User.active_guild_id.isnot(None))
+        )
+    )
+
+
+def mark_premium_expiry_notified(db: Session, user: User) -> User:
+    user.premium_expiry_notified = True
+    return user

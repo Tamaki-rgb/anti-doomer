@@ -1,0 +1,145 @@
+"""
+Сервис ежедневных обязательств (Daily Commitments).
+
+Параллельная квестам система: у каждого обязательства свой стрик и свой
+счётчик выполнений, независимый от прогресса пользователя по квестам.
+XP от обязательств идёт в тот же общий пул (User.xp/level), но суммы
+намеренно меньше квестовых (см. app/domain/balance.COMMITMENT_XP_REWARD) —
+это не квест, а ежедневная честность перед собой.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session
+
+from app.db.models.commitment import Commitment
+from app.db.models.commitment_log import CommitmentLog
+from app.db.models.user import User
+from app.domain import balance
+from app.domain.enums import CommitmentLogStatus
+
+
+def count_active(db: Session, user_id: int) -> int:
+    return db.scalar(
+        select(func.count()).select_from(Commitment).where(
+            Commitment.user_id == user_id, Commitment.is_active.is_(True),
+        )
+    ) or 0
+
+
+def create_commitment(db: Session, user_id: int, title: str, description: str | None = None) -> Commitment | None:
+    """Возвращает None, если у пользователя уже balance.COMMITMENT_LIMIT_PER_USER активных обязательств."""
+    if count_active(db, user_id) >= balance.COMMITMENT_LIMIT_PER_USER:
+        return None
+    commitment = Commitment(user_id=user_id, title=title, description=description)
+    db.add(commitment)
+    db.flush()
+    return commitment
+
+
+def get_user_commitments(db: Session, user_id: int, active_only: bool = True) -> list[Commitment]:
+    stmt = select(Commitment).where(Commitment.user_id == user_id)
+    if active_only:
+        stmt = stmt.where(Commitment.is_active.is_(True))
+    return list(db.scalars(stmt.order_by(Commitment.created_at.asc())))
+
+
+def get_commitment(db: Session, commitment_id: int) -> Commitment | None:
+    return db.get(Commitment, commitment_id)
+
+
+def delete_commitment(db: Session, commitment: Commitment) -> None:
+    """Мягкое удаление — история (CommitmentLog) и статистика сохраняются, просто больше не спрашиваем и не считаем в лимит."""
+    commitment.is_active = False
+    db.flush()
+
+
+def get_all_active_commitments_for_checkin(db: Session) -> list[Commitment]:
+    """Для планировщика: все активные обязательства всех пользователей (единое время 19:00 для всех, см. balance.py)."""
+    return list(db.scalars(select(Commitment).where(Commitment.is_active.is_(True))))
+
+
+# ── Чек-ин за день ────────────────────────────────────────────
+
+def get_today_log(db: Session, commitment_id: int, today: date | None = None) -> CommitmentLog | None:
+    today = today or date.today()
+    return db.scalar(
+        select(CommitmentLog).where(CommitmentLog.commitment_id == commitment_id, CommitmentLog.log_date == today)
+    )
+
+
+def create_pending_log(db: Session, commitment_id: int, today: date | None = None) -> CommitmentLog | None:
+    """Создаёт PENDING-лог на сегодня. Возвращает None, если лог на сегодня уже есть (защита от повторного срабатывания джобы)."""
+    today = today or date.today()
+    if get_today_log(db, commitment_id, today):
+        return None
+    log = CommitmentLog(commitment_id=commitment_id, log_date=today, status=CommitmentLogStatus.PENDING.value)
+    db.add(log)
+    db.flush()
+    return log
+
+
+def mark_snoozed(db: Session, log: CommitmentLog) -> CommitmentLog:
+    log.snoozed = True
+    return log
+
+
+def answer_yes(db: Session, commitment: Commitment, log: CommitmentLog) -> Commitment:
+    log.status = CommitmentLogStatus.YES.value
+    log.answered_at = datetime.now()
+
+    commitment.current_streak += 1
+    if commitment.current_streak > commitment.best_streak:
+        commitment.best_streak = commitment.current_streak
+    commitment.times_completed += 1
+    return commitment
+
+
+def answer_no(db: Session, commitment: Commitment, log: CommitmentLog) -> Commitment:
+    log.status = CommitmentLogStatus.NO.value
+    log.answered_at = datetime.now()
+    commitment.current_streak = 0
+    return commitment
+
+
+def sweep_expired_pending(db: Session, today: date | None = None) -> list[Commitment]:
+    """
+    Полуночный sweep: любой PENDING-лог за вчера (или раньше — на случай, если
+    планировщик не работал сутки) молча переводится в NO, стрик сбрасывается.
+    Без дополнительного уведомления пользователю — таков принцип: бот не
+    "штрафует" явно за неответ, просто честно фиксирует факт.
+    Возвращает список задетых Commitment (для логирования/тестов).
+    """
+    today = today or date.today()
+    stale_logs = list(
+        db.scalars(
+            select(CommitmentLog).where(
+                CommitmentLog.status == CommitmentLogStatus.PENDING.value, CommitmentLog.log_date < today,
+            )
+        )
+    )
+    affected = []
+    for log in stale_logs:
+        commitment = db.get(Commitment, log.commitment_id)
+        if not commitment:
+            continue
+        log.status = CommitmentLogStatus.NO.value
+        commitment.current_streak = 0
+        affected.append(commitment)
+    return affected
+
+
+# ── Статистика ───────────────────────────────────────────────
+
+def get_stats(db: Session, commitment: Commitment) -> dict:
+    days_since_created = max((date.today() - commitment.created_at.date()).days, 1)
+    percentage = round(commitment.times_completed / days_since_created * 100)
+    return {
+        "current_streak": commitment.current_streak,
+        "best_streak": commitment.best_streak,
+        "times_completed": commitment.times_completed,
+        "days_since_created": days_since_created,
+        "percentage": min(percentage, 100),
+    }
