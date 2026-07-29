@@ -7,13 +7,18 @@
 """
 from __future__ import annotations
 
+import logging
+
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, LabeledPrice, Update
 from telegram.ext import ContextTypes
 
 from app.bot.locales import get_locale
 from app.db.session import session_scope
 from app.domain import balance
+from app.domain.enums import GuildRole
 from app.services import guild_service, rewards_service, user_service
+
+logger = logging.getLogger(__name__)
 
 PERSONAL_PREMIUM_STARS = balance.PERSONAL_PREMIUM_STARS
 PERSONAL_PREMIUM_DAYS = balance.PERSONAL_PREMIUM_DEFAULT_DAYS
@@ -72,8 +77,17 @@ async def donate_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def donate_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    БАГ-ФИКС: раньше здесь был безусловный `await query.answer()` в самом
+    начале, а затем для веток "already_personal"/"already_guild" — ЕЩЁ ОДИН
+    `query.answer(..., show_alert=True)`. Telegram Bot API разрешает вызвать
+    answerCallbackQuery РОВНО ОДИН РАЗ на конкретный callback_query — второй
+    вызов гарантированно возвращает ошибку (query id уже "использован").
+    Это разваливало ветку без видимого сообщения пользователю (PTB просто
+    логирует необработанное исключение) — то самое "кнопки лагают".
+    Теперь answer() вызывается ровно один раз, с нужным текстом сразу.
+    """
     query = update.callback_query
-    await query.answer()
     action = query.data.split(":")[1]
 
     with session_scope() as db:
@@ -82,6 +96,10 @@ async def donate_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         guild = guild_service.get_guild_by_id(db, user.active_guild_id) if (user and user.active_guild_id) else None
         guild_until = guild.premium_until if guild else None
         personal_until = user.premium_until if user else None
+        is_guild_owner = False
+        if guild and user:
+            role = guild_service.get_user_role(db, user.id, guild.id)
+            is_guild_owner = role == GuildRole.OWNER.value
 
     if action == "already_personal":
         if personal_until:
@@ -95,65 +113,89 @@ async def donate_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         await query.answer(t.DONATE_GUILD_ACTIVE_ALERT.format(until=until), show_alert=True)
         return
 
-    if action == "personal_premium":
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton(t.DONATE_PAY_STARS_BTN.format(price=PERSONAL_PREMIUM_STARS), callback_data="donate:pay_personal")],
-            [InlineKeyboardButton(t.DONATE_BACK_BTN, callback_data="donate:back")],
-        ])
-        await query.edit_message_text(
-            t.DONATE_PERSONAL_PREMIUM_INFO.format(price=PERSONAL_PREMIUM_STARS, days=PERSONAL_PREMIUM_DAYS),
-            parse_mode="Markdown", reply_markup=keyboard,
-        )
+    # БАГ-ФИКС: DONATE_GUILD_PREMIUM_INFO явно пишет "только для владельца
+    # гильдии", но раньше это нигде не проверялось — любой участник мог
+    # дойти до оплаты. Теперь текст и код согласованы: не-владельца сразу
+    # предупреждаем алертом и не даём пройти дальше по этой ветке.
+    if action in ("guild_premium", "pay_guild") and guild and not is_guild_owner:
+        await query.answer(t.DONATE_GUILD_OWNER_ONLY, show_alert=True)
+        return
 
-    elif action == "guild_premium":
-        keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton(t.DONATE_PAY_STARS_BTN.format(price=GUILD_PREMIUM_STARS), callback_data="donate:pay_guild")],
-            [InlineKeyboardButton(t.DONATE_BACK_BTN, callback_data="donate:back")],
-        ])
-        await query.edit_message_text(
-            t.DONATE_GUILD_PREMIUM_INFO.format(price=GUILD_PREMIUM_STARS, days=GUILD_PREMIUM_DAYS),
-            parse_mode="Markdown", reply_markup=keyboard,
-        )
+    await query.answer()
 
-    elif action == "coffee":
-        keyboard = InlineKeyboardMarkup([
-            [
-                InlineKeyboardButton(t.DONATE_COFFEE_15, callback_data="donate:pay_coffee:15"),
-                InlineKeyboardButton(t.DONATE_COFFEE_30, callback_data="donate:pay_coffee:30"),
-                InlineKeyboardButton(t.DONATE_COFFEE_50, callback_data="donate:pay_coffee:50"),
-            ],
-            [InlineKeyboardButton(t.DONATE_BACK_BTN, callback_data="donate:back")],
-        ])
-        await query.edit_message_text(t.DONATE_COFFEE_INFO, parse_mode="Markdown", reply_markup=keyboard)
+    try:
+        if action == "personal_premium":
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton(t.DONATE_PAY_STARS_BTN.format(price=PERSONAL_PREMIUM_STARS), callback_data="donate:pay_personal")],
+                [InlineKeyboardButton(t.DONATE_BACK_BTN, callback_data="donate:back")],
+            ])
+            await query.edit_message_text(
+                t.DONATE_PERSONAL_PREMIUM_INFO.format(price=PERSONAL_PREMIUM_STARS, days=PERSONAL_PREMIUM_DAYS),
+                parse_mode="Markdown", reply_markup=keyboard,
+            )
 
-    elif action == "pay_personal":
-        await context.bot.send_invoice(
-            chat_id=query.from_user.id, title=t.DONATE_INVOICE_PERSONAL_TITLE,
-            description=t.DONATE_INVOICE_PERSONAL_DESC.format(days=PERSONAL_PREMIUM_DAYS),
-            payload="personal_premium", provider_token="", currency="XTR",
-            prices=[LabeledPrice(t.DONATE_INVOICE_PERSONAL_LABEL, PERSONAL_PREMIUM_STARS)],
-        )
+        elif action == "guild_premium":
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton(t.DONATE_PAY_STARS_BTN.format(price=GUILD_PREMIUM_STARS), callback_data="donate:pay_guild")],
+                [InlineKeyboardButton(t.DONATE_BACK_BTN, callback_data="donate:back")],
+            ])
+            await query.edit_message_text(
+                t.DONATE_GUILD_PREMIUM_INFO.format(price=GUILD_PREMIUM_STARS, days=GUILD_PREMIUM_DAYS),
+                parse_mode="Markdown", reply_markup=keyboard,
+            )
 
-    elif action == "pay_guild":
-        await context.bot.send_invoice(
-            chat_id=query.from_user.id, title=t.DONATE_INVOICE_GUILD_TITLE,
-            description=t.DONATE_INVOICE_GUILD_DESC.format(days=GUILD_PREMIUM_DAYS),
-            payload="guild_premium", provider_token="", currency="XTR",
-            prices=[LabeledPrice(t.DONATE_INVOICE_GUILD_LABEL, GUILD_PREMIUM_STARS)],
-        )
+        elif action == "coffee":
+            keyboard = InlineKeyboardMarkup([
+                [
+                    InlineKeyboardButton(t.DONATE_COFFEE_15, callback_data="donate:pay_coffee:15"),
+                    InlineKeyboardButton(t.DONATE_COFFEE_30, callback_data="donate:pay_coffee:30"),
+                    InlineKeyboardButton(t.DONATE_COFFEE_50, callback_data="donate:pay_coffee:50"),
+                ],
+                [InlineKeyboardButton(t.DONATE_BACK_BTN, callback_data="donate:back")],
+            ])
+            await query.edit_message_text(t.DONATE_COFFEE_INFO, parse_mode="Markdown", reply_markup=keyboard)
 
-    elif action.startswith("pay_coffee"):
-        parts = query.data.split(":")
-        stars = int(parts[2]) if len(parts) > 2 else balance.COFFEE_DONATION_OPTIONS_STARS[0]
-        await context.bot.send_invoice(
-            chat_id=query.from_user.id, title=t.DONATE_INVOICE_COFFEE_TITLE,
-            description=t.DONATE_INVOICE_COFFEE_DESC, payload=f"coffee_{stars}",
-            provider_token="", currency="XTR",
-            prices=[LabeledPrice(t.DONATE_INVOICE_COFFEE_LABEL, stars)],
-        )
+        elif action == "pay_personal":
+            await context.bot.send_invoice(
+                chat_id=query.from_user.id, title=t.DONATE_INVOICE_PERSONAL_TITLE,
+                description=t.DONATE_INVOICE_PERSONAL_DESC.format(days=PERSONAL_PREMIUM_DAYS),
+                payload="personal_premium", provider_token="", currency="XTR",
+                prices=[LabeledPrice(t.DONATE_INVOICE_PERSONAL_LABEL, PERSONAL_PREMIUM_STARS)],
+            )
 
-    elif action == "back":
-        await query.delete_message()
+        elif action == "pay_guild":
+            await context.bot.send_invoice(
+                chat_id=query.from_user.id, title=t.DONATE_INVOICE_GUILD_TITLE,
+                description=t.DONATE_INVOICE_GUILD_DESC.format(days=GUILD_PREMIUM_DAYS),
+                payload="guild_premium", provider_token="", currency="XTR",
+                prices=[LabeledPrice(t.DONATE_INVOICE_GUILD_LABEL, GUILD_PREMIUM_STARS)],
+            )
+
+        elif action.startswith("pay_coffee"):
+            parts = query.data.split(":")
+            stars = int(parts[2]) if len(parts) > 2 else balance.COFFEE_DONATION_OPTIONS_STARS[0]
+            await context.bot.send_invoice(
+                chat_id=query.from_user.id, title=t.DONATE_INVOICE_COFFEE_TITLE,
+                description=t.DONATE_INVOICE_COFFEE_DESC, payload=f"coffee_{stars}",
+                provider_token="", currency="XTR",
+                prices=[LabeledPrice(t.DONATE_INVOICE_COFFEE_LABEL, stars)],
+            )
+
+        elif action == "back":
+            await query.delete_message()
+
+    except Exception:
+        # БАГ-ФИКС: раньше исключение здесь (например, BadRequest от
+        # send_invoice, если провайдер Stars временно недоступен, или от
+        # edit_message_text) просто утекало в дефолтный обработчик ошибок
+        # PTB — пользователь видел кнопку, которая "ничего не делает".
+        # Теперь ошибка логируется с деталями и пользователь получает
+        # понятное сообщение вместо тишины.
+        logger.exception("donate_callback: сбой на действии '%s' (user=%s)", action, query.from_user.id)
+        try:
+            await query.message.reply_text(t.ERROR_GENERIC)
+        except Exception:
+            pass
 
 
 async def precheckout_handler(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

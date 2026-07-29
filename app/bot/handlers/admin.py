@@ -31,7 +31,8 @@ AWAIT_CARD_IMG = 60
 (
     MAIN_MENU, AWAIT_TG_ID, AWAIT_TITLE_CHOICE, AWAIT_CARD_CHOICE,
     AWAIT_PREMIUM_SCOPE, AWAIT_REPAIR_CHAT_ID, AWAIT_BROADCAST_TEXT,
-) = range(7)
+    AWAIT_GUILD_CHAT_ID,
+) = range(8)
 START_TIME = time.time()
 
 
@@ -314,11 +315,23 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         await _show_admin_menu(update, context)
         return MAIN_MENU
 
-    if action.startswith("admin:premium:"):
-        premium_type = action.split(":", 2)[2]
+    if action == "admin:premium:personal":
         await query.message.reply_text("Введите Telegram ID пользователя.")
-        context.user_data["admin_action"] = f"grant_premium:{premium_type}"
+        context.user_data["admin_action"] = "grant_premium:personal"
         return AWAIT_TG_ID
+
+    if action == "admin:premium:guild":
+        # БАГ-ФИКС: раньше этот сценарий вёл на тот же шаг "Введите Telegram
+        # ID пользователя", что и Personal Premium — админ присылал ID ЧАТА
+        # гильдии, бот искал его как пользователя и не находил ("Пользователь
+        # не найден"). Теперь отдельный шаг с явным текстом + поиском гильдии
+        # по chat_id, а не пользователя по telegram_user_id.
+        await query.message.reply_text(
+            "Введите ID чата гильдии (не ID пользователя!).\n\n"
+            "Узнать ID чата можно командой /register_guild или /guild_info внутри группы гильдии.",
+        )
+        context.user_data["admin_action"] = "grant_premium:guild"
+        return AWAIT_GUILD_CHAT_ID
 
     return MAIN_MENU
 
@@ -330,7 +343,29 @@ async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) 
     text = update.message.text or ""
     action = context.user_data.get("admin_action") or ""
 
-    if action in ("grant_title", "grant_card") or action.startswith("grant_premium"):
+    if action == "grant_premium:guild":
+        if not text.lstrip("-").isdigit():
+            await update.message.reply_text("❌ Нужен числовой ID чата гильдии.")
+            await _show_admin_menu(update, context)
+            return MAIN_MENU
+
+        with session_scope() as db:
+            guild = guild_service.get_guild_by_chat_id(db, int(text))
+            if not guild:
+                await update.message.reply_text(
+                    "❌ Гильдия с таким chat_id не найдена. Проверь ID — "
+                    "это должен быть ID именно группового чата, а не пользователя.",
+                )
+                await _show_admin_menu(update, context)
+                return MAIN_MENU
+            guild_service.extend_premium(db, guild, balance.GUILD_PREMIUM_DAYS)
+            guild_title = guild.title
+
+        await update.message.reply_text(f"✅ Гильдия «{guild_title}» получила Guild Premium!")
+        await _show_admin_menu(update, context)
+        return MAIN_MENU
+
+    if action in ("grant_title", "grant_card", "grant_premium:personal"):
         if not text.lstrip("-").isdigit():
             await update.message.reply_text("❌ Нужен Telegram ID в формате числа.")
             await _show_admin_menu(update, context)
@@ -355,22 +390,6 @@ async def admin_handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) 
                 user_service.grant_personal_premium(db, user)
                 until_str, hero_name = user.premium_until.strftime("%d.%m.%Y"), user.hero_name
                 await update.message.reply_text(f"✅ {hero_name} получил Personal Premium до {until_str}!")
-                await _show_admin_menu(update, context)
-                return MAIN_MENU
-
-            if action == "grant_premium:guild":
-                if not user.active_guild_id:
-                    await update.message.reply_text("❌ У пользователя нет активной гильдии.")
-                    await _show_admin_menu(update, context)
-                    return MAIN_MENU
-                guild = guild_service.get_guild_by_id(db, user.active_guild_id)
-                if not guild:
-                    await update.message.reply_text("❌ Активная гильдия не найдена.")
-                    await _show_admin_menu(update, context)
-                    return MAIN_MENU
-                guild_service.extend_premium(db, guild, balance.GUILD_PREMIUM_DAYS)
-                guild_title = guild.title
-                await update.message.reply_text(f"✅ Гильдия «{guild_title}» получила Guild Premium!")
                 await _show_admin_menu(update, context)
                 return MAIN_MENU
 
@@ -693,6 +712,7 @@ def build_admin_panel_handler() -> ConversationHandler:
                 MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text),
             ],
             AWAIT_TG_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text)],
+            AWAIT_GUILD_CHAT_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text)],
             AWAIT_TITLE_CHOICE: [CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:title:")],
             AWAIT_CARD_CHOICE: [CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:card:")],
             AWAIT_PREMIUM_SCOPE: [CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:premium:")],

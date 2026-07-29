@@ -1,15 +1,22 @@
+# ВАЖНО ДЛЯ СУЩЕСТВУЮЩИХ ДЕПЛОЕВ: ничего здесь не хардкодится — все
+# креды/имена берутся из .env. Если у вас уже есть работающая БД (например,
+# user=postgres, db=anti_doomer, как в оригинальном проекте) — просто
+# впишите СВОИ значения в .env, ничего менять в этом файле не нужно.
+# Если хотите использовать существующий (внешний) Postgres, а не тот, что
+# поднимается этим compose-файлом — уберите сервис "db" и depends_on,
+# оставьте только DATABASE_URL в .env, указывающий на внешний хост.
 services:
   db:
-    image: postgres:16
+    image: postgres:17
     restart: unless-stopped
     environment:
-      POSTGRES_USER: antidoomer
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-antidoomer}
-      POSTGRES_DB: antidoomer
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U antidoomer"]
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER}"]
       interval: 5s
       timeout: 5s
       retries: 10
@@ -22,9 +29,13 @@ services:
         condition: service_healthy
     environment:
       BOT_TOKEN: ${BOT_TOKEN}
-      DATABASE_URL: postgresql://antidoomer:${POSTGRES_PASSWORD:-antidoomer}@db:5432/antidoomer
-      ADMIN_USER_ID: ${ADMIN_USER_ID:-1881831002}
-      TIMEZONE: ${TIMEZONE:-Asia/Almaty}
+      # DATABASE_URL берётся из .env напрямую, а НЕ собирается из
+      # POSTGRES_USER/POSTGRES_DB выше — так вы можете указать любой
+      # существующий Postgres (в том числе вне этого docker-compose),
+      # не трогая сервис "db" вообще.
+      DATABASE_URL: ${DATABASE_URL}
+      ADMIN_USER_ID: ${ADMIN_USER_ID}
+      TIMEZONE: ${TIMEZONE}
     volumes:
       - ./media:/app/media
 
