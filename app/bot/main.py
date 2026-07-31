@@ -44,7 +44,7 @@ from app.bot.handlers.registration import (
 )
 from app.bot.handlers.settings import build_settings_handler
 from app.bot.locales import check_locale_completeness, menu_regex
-from app.bot.scheduler.deadline_checker import start_scheduler
+from app.bot.scheduler.deadline_checker import recover_snoozed_reminders, start_scheduler
 from app.config import BOT_TOKEN
 from app.db.session import session_scope
 from app.services import rewards_service
@@ -59,6 +59,12 @@ async def post_init(app: Application) -> None:
     # позже" в обязательствах) могли ставить одноразовые джобы на него —
     # см. app/bot/handlers/commitments.py::_schedule_snooze_reminder.
     app.bot_data["scheduler"] = scheduler
+
+    # Восстанавливаем напоминания "напомнить позже", которые могли потеряться
+    # из-за рестарта бота между нажатием кнопки и срабатыванием одноразовой
+    # джобы (см. recover_snoozed_reminders — джобы apscheduler не переживают
+    # перезапуск процесса).
+    await recover_snoozed_reminders(app)
 
     check_locale_completeness()
 

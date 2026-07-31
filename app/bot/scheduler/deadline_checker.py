@@ -9,12 +9,14 @@
 """
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application
+from apscheduler.events import EVENT_JOB_ERROR
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.bot.keyboards.commitments import build_checkin_keyboard
@@ -25,6 +27,14 @@ from app.domain import balance
 from app.services import commitment_service, guild_service, quest_service, user_service
 
 logger = logging.getLogger(__name__)
+
+# Пауза между сообщениями в циклах массовой рассылки (чек-ины, отчёты,
+# напоминания). На маленьком сервере (1 CPU) резкая пачка из десятков/сотен
+# send_message подряд без паузы: 1) рискует упереться в лимиты Telegram
+# (~30 msg/sec), 2) создаёт заметный пик нагрузки на единственном ядре.
+# Значение специально небольшое — сотни пользователей всё равно рассылаются
+# за секунды, а не минуты.
+_BROADCAST_THROTTLE_SECONDS = 0.05
 
 
 def get_scheduler_timezone() -> ZoneInfo:
@@ -62,6 +72,7 @@ async def check_deadlines(app: Application) -> None:
             await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown", reply_markup=keyboard)
         except Exception as e:
             logger.warning("Deadline notify error %s: %s", chat_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def check_reminders(app: Application) -> None:
@@ -82,6 +93,7 @@ async def check_reminders(app: Application) -> None:
             await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
         except Exception as e:
             logger.warning("Reminder error %s: %s", chat_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def send_daily_checkin(app: Application) -> None:
@@ -94,6 +106,7 @@ async def send_daily_checkin(app: Application) -> None:
             await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
         except Exception as e:
             logger.warning("Daily checkin error %s: %s", chat_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def send_weekly_report(app: Application) -> None:
@@ -121,6 +134,7 @@ async def send_weekly_report(app: Application) -> None:
             await app.bot.send_message(chat_id=r["chat_id"], text=t.GROUP_WEEKLY_REPORT.format(**r), parse_mode="Markdown")
         except Exception as e:
             logger.warning("Weekly report error %s: %s", r["chat_id"], e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def check_premium_expiry(app: Application) -> None:
@@ -148,12 +162,14 @@ async def check_premium_expiry(app: Application) -> None:
             await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
         except Exception as e:
             logger.warning("Premium expiry warning error %s: %s", chat_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
     for chat_id, text in expired_notifications:
         try:
             await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
         except Exception as e:
             logger.warning("Premium expired notify error %s: %s", chat_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def send_inactive_reminder(app: Application) -> None:
@@ -175,6 +191,7 @@ async def send_inactive_reminder(app: Application) -> None:
             )
         except Exception as e:
             logger.warning("Inactive reminder error %s: %s", chat_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def send_commitment_checkins(app: Application) -> None:
@@ -211,22 +228,95 @@ async def send_commitment_checkins(app: Application) -> None:
             )
         except Exception as e:
             logger.warning("Commitment checkin error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def commitment_midnight_sweep(app: Application) -> None:
     """
     Полночь: любое обязательство, на которое так и не ответили сегодня,
-    молча переводится в "нет" и теряет стрик — без обвиняющего уведомления
-    (см. commitment_service.sweep_expired_pending и философию АнтиДумера).
+    молча переводится в "нет" и теряет стрик (см.
+    commitment_service.sweep_expired_pending), но теперь ещё и уведомляет
+    пользователя в личку — по явному решению продукта отказались от прежней
+    "тихой" философии именно для этого случая (сам факт неответа = осознанный
+    пропуск, в отличие от честного "Нет").
     """
+    notifications = []
     with session_scope() as db:
         affected = commitment_service.sweep_expired_pending(db)
-    if affected:
-        logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(affected))
+        for commitment in affected:
+            user = user_service.get_user_by_id(db, commitment.user_id)
+            if not user:
+                continue
+            notifications.append((user.telegram_user_id, user.language_code, commitment.title))
+
+    for telegram_user_id, lang, title in notifications:
+        t = get_locale(lang)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id, text=t.COMMIT_MISSED_MIDNIGHT_MSG.format(title=title),
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            logger.warning("Midnight sweep notify error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
+
+    if notifications:
+        logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(notifications))
+
+
+async def recover_snoozed_reminders(app: Application) -> None:
+    """
+    Вызывается один раз при старте бота (см. start_scheduler ниже). Чинит
+    баг: одноразовая джоба "напомнить через час" после нажатия "Напомнить
+    позже" живёт только в памяти процесса (apscheduler без persistent
+    jobstore, см. _schedule_snooze_reminder в commitments.py) — если бот
+    перезапускался (деплой/падение) до её срабатывания, напоминание исчезало
+    без следа и пользователь никогда не получал обещанный повторный вопрос.
+
+    Здесь при каждом старте бота досылаем такой вопрос сразу — без исходной
+    точности "через час" (см. commitment_service.get_snoozed_pending_today),
+    но гарантированно, вместо того чтобы полагаться на джобу, которая могла
+    не пережить рестарт.
+    """
+    from app.domain.enums import CommitmentLogStatus
+
+    notifications = []
+    with session_scope() as db:
+        for commitment in commitment_service.get_snoozed_pending_today(db):
+            user = user_service.get_user_by_id(db, commitment.user_id)
+            if not user:
+                continue
+            notifications.append((user.telegram_user_id, user.language_code, commitment.id, commitment.title))
+
+    for telegram_user_id, lang, commitment_id, title in notifications:
+        t = get_locale(lang)
+        keyboard = build_checkin_keyboard(commitment_id, t, with_snooze=False)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id, text=t.COMMIT_SNOOZE_REMINDER_QUESTION.format(title=title),
+                parse_mode="Markdown", reply_markup=keyboard,
+            )
+        except Exception as e:
+            logger.warning("Snooze recovery notify error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
+
+    if notifications:
+        logger.info("Восстановлено %d отложенных напоминаний после рестарта бота.", len(notifications))
+
+
+def _log_job_error(event) -> None:
+    """
+    Без этого слушателя необработанное исключение внутри джобы (например,
+    ошибка запроса к БД до входа в try/except у send_message) просто не
+    попадало в наши логи содержательно — теперь любая падающая джоба видна
+    явно, с исходным traceback.
+    """
+    logger.error("Джоба планировщика '%s' упала с ошибкой", event.job_id, exc_info=event.exception)
 
 
 def start_scheduler(app: Application) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(timezone=get_scheduler_timezone())
+    scheduler.add_listener(_log_job_error, EVENT_JOB_ERROR)
     scheduler.add_job(check_deadlines, "interval", minutes=1, args=[app], id="deadline_checker")
     scheduler.add_job(check_reminders, "interval", minutes=5, args=[app], id="reminder_checker")
     scheduler.add_job(send_daily_checkin, "cron", hour=9, minute=0, args=[app], id="daily_checkin")

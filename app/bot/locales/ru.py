@@ -701,6 +701,10 @@ COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Как и обещал — напомин
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — выполнено!\n\n🔥 Стрик: {streak} дней\n✨ +{xp} XP\n\n_{quote}_"
 COMMIT_CHECKIN_NO_RESPONSE = "Принято.\n\n_{quote}_"
 
+# Полуночный sweep: обязательство осталось без ответа (Да/Нет/Напомнить позже)
+# до конца дня — стрик сброшен автоматически, пользователь уведомляется в личку.
+COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — обязанность не ждёт. Стрик сброшен, ответа не было.\n\nВ следующий раз постарайся проверить вовремя."
+
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* выполнил своё ежедневное обязательство: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Сегодня *{hero_name}* пропустил своё ежедневное обязательство: _{title}_."
 

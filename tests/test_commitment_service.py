@@ -99,3 +99,29 @@ def test_stats_percentage_capped_at_100(db):
     stats = commitment_service.get_stats(db, commitment)
 
     assert stats["percentage"] == 100
+
+
+def test_get_snoozed_pending_today_finds_only_snoozed_unanswered_commitments(db):
+    user = _make_user(db)
+    snoozed = commitment_service.create_commitment(db, user.id, "Отложенное")
+    answered = commitment_service.create_commitment(db, user.id, "Отвеченное")
+
+    snoozed_log = commitment_service.create_pending_log(db, snoozed.id)
+    commitment_service.mark_snoozed(db, snoozed_log)
+
+    answered_log = commitment_service.create_pending_log(db, answered.id)
+    commitment_service.answer_yes(db, answered, answered_log)
+
+    result = commitment_service.get_snoozed_pending_today(db)
+
+    assert result == [snoozed]
+
+
+def test_get_snoozed_pending_today_ignores_deleted_commitments(db):
+    user = _make_user(db)
+    commitment = commitment_service.create_commitment(db, user.id, "Удалённое")
+    log = commitment_service.create_pending_log(db, commitment.id)
+    commitment_service.mark_snoozed(db, log)
+    commitment_service.delete_commitment(db, commitment)
+
+    assert commitment_service.get_snoozed_pending_today(db) == []

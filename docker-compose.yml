@@ -5,10 +5,31 @@
 # Если хотите использовать существующий (внешний) Postgres, а не тот, что
 # поднимается этим compose-файлом — уберите сервис "db" и depends_on,
 # оставьте только DATABASE_URL в .env, указывающий на внешний хост.
+#
+# mem_limit/logging/command ниже добавлены для маленьких серверов (например,
+# AWS t3.micro — 1 CPU/1 ГБ ОЗУ): без явных лимитов Postgres и бот вместе
+# способны съесть всю память и спровоцировать OOM-kill контейнера ядром ОС
+# (внешне выглядит как необъяснимое падение). Логи без ротации — вторая
+# частая причина забитого диска на таких серверах. Если у вас сервер мощнее
+# — можно смело увеличить mem_limit или убрать эти строки вовсе, поведение
+# бота от них не зависит.
 services:
   db:
     image: postgres:17
     restart: unless-stopped
+    mem_limit: 400m
+    mem_reservation: 200m
+    command: >
+      postgres
+      -c shared_buffers=64MB
+      -c effective_cache_size=200MB
+      -c work_mem=4MB
+      -c maintenance_work_mem=32MB
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -24,6 +45,13 @@ services:
   bot:
     build: .
     restart: unless-stopped
+    mem_limit: 350m
+    mem_reservation: 150m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       db:
         condition: service_healthy

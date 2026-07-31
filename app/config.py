@@ -26,7 +26,19 @@ def _required(name: str) -> str:
 
 BOT_TOKEN: str = _required("BOT_TOKEN")
 DATABASE_URL: str = _required("DATABASE_URL")
-ADMIN_USER_ID: int = int(os.environ.get("ADMIN_USER_ID", "1881831002"))
+
+# ADMIN_USER_ID поддерживает несколько ID через запятую, например:
+# ADMIN_USER_ID=1881831002,6698381541
+# Это сделано так, а не через отдельную переменную ADMIN_USER_IDS, чтобы не
+# плодить вторую точку конфигурации — обратная совместимость полная: одно
+# значение без запятой работает ровно как раньше.
+_admin_ids_raw = os.environ.get("ADMIN_USER_ID", "1881831002")
+ADMIN_USER_IDS: list[int] = [int(x.strip()) for x in _admin_ids_raw.split(",") if x.strip()]
+# Первый ID из списка — оставлен под именем ADMIN_USER_ID для обратной
+# совместимости (используется в tests/test_admin_handler.py и как "основной"
+# админ для дефолтов). Проверка прав доступа должна идти через ADMIN_USER_IDS
+# (см. app/bot/handlers/admin.py::is_admin), а не через это значение.
+ADMIN_USER_ID: int = ADMIN_USER_IDS[0]
 
 # Таймзона для cron-задач планировщика (напоминания, отчёты и т.д.).
 # Задаётся явно, не зависит от таймзоны ОС контейнера (см. PROGRESS.md —

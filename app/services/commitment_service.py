@@ -61,6 +61,37 @@ def get_all_active_commitments_for_checkin(db: Session) -> list[Commitment]:
     return list(db.scalars(select(Commitment).where(Commitment.is_active.is_(True))))
 
 
+def get_snoozed_pending_today(db: Session, today: date | None = None) -> list[Commitment]:
+    """
+    Обязательства, у которых сегодняшний чек-ин уже отложен кнопкой "Напомнить
+    позже" (log.snoozed=True), но ответа так и не последовало (log.status
+    всё ещё PENDING).
+
+    Существует для восстановления после рестарта бота (см.
+    scheduler/deadline_checker.py::recover_snoozed_reminders): напоминание
+    "через час" ставится как одноразовая джоба apscheduler в памяти процесса
+    (app/bot/handlers/commitments.py::_schedule_snooze_reminder) — если бот
+    перезапустится до её срабатывания (деплой, падение контейнера), джоба
+    теряется безвозвратно и раньше пользователь просто никогда не получал
+    обещанное напоминание. В схеме нет отдельного поля с точным временем
+    нажатия "Напомнить позже", поэтому при восстановлении вопрос присылается
+    сразу при старте бота, а не спустя оставшийся час — это осознанный
+    компромисс (лучше раньше срока, чем никогда).
+    """
+    today = today or date.today()
+    stmt = (
+        select(Commitment)
+        .join(CommitmentLog, CommitmentLog.commitment_id == Commitment.id)
+        .where(
+            CommitmentLog.log_date == today,
+            CommitmentLog.status == CommitmentLogStatus.PENDING.value,
+            CommitmentLog.snoozed.is_(True),
+            Commitment.is_active.is_(True),
+        )
+    )
+    return list(db.scalars(stmt))
+
+
 # ── Чек-ин за день ────────────────────────────────────────────
 
 def get_today_log(db: Session, commitment_id: int, today: date | None = None) -> CommitmentLog | None:
@@ -107,10 +138,11 @@ def answer_no(db: Session, commitment: Commitment, log: CommitmentLog) -> Commit
 def sweep_expired_pending(db: Session, today: date | None = None) -> list[Commitment]:
     """
     Полуночный sweep: любой PENDING-лог за вчера (или раньше — на случай, если
-    планировщик не работал сутки) молча переводится в NO, стрик сбрасывается.
-    Без дополнительного уведомления пользователю — таков принцип: бот не
-    "штрафует" явно за неответ, просто честно фиксирует факт.
-    Возвращает список задетых Commitment (для логирования/тестов).
+    планировщик не работал сутки) переводится в NO, стрик сбрасывается.
+    Уведомление пользователю в личку отправляет вызывающая сторона
+    (см. scheduler/deadline_checker.py::commitment_midnight_sweep) — сам
+    сервис остаётся без знания о Telegram/боте, как и весь app/services.
+    Возвращает список задетых Commitment (для логирования/тестов/уведомлений).
     """
     today = today or date.today()
     stale_logs = list(

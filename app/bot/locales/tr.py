@@ -415,6 +415,11 @@ COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Söz verdiğim gibi — hatırlatıyorum.
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — tamamlandı!\n\n🔥 Seri: {streak} gün\n✨ +{xp} XP\n\n_{quote}_"
 COMMIT_CHECKIN_NO_RESPONSE = "Anlaşıldı.\n\n_{quote}_"
 
+# Gece yarısı sweep: yükümlülük gün sonuna kadar yanıtsız kaldı
+# (Evet/Hayır/Sonra hatırlat) — seri otomatik sıfırlandı, kullanıcıya
+# özelden bildirim gönderilir.
+COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — yükümlülük beklemez. Seri sıfırlandı, yanıt verilmedi.\n\nBir dahaki sefere zamanında kontrol etmeye çalış."
+
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* günlük yükümlülüğünü yerine getirdi: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Bugün *{hero_name}* günlük yükümlülüğünü kaçırdı: _{title}_."
 

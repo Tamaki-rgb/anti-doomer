@@ -375,6 +375,11 @@ COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Уәде еткендей — еске с
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — орындалды!\n\n🔥 Серия: {streak} күн\n✨ +{xp} XP\n\n_{quote}_"
 COMMIT_CHECKIN_NO_RESPONSE = "Түсінікті.\n\n_{quote}_"
 
+# Түн ортасындағы sweep: міндеттемеге күннің соңына дейін жауап берілмеді
+# (Иә/Жоқ/Кейінірек еске салу) — серия автоматты түрде нөлденді, пайдаланушыға
+# жеке хабарлама жіберіледі.
+COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — міндеттеме күтпейді. Серия нөлденді, жауап берілмеді.\n\nКелесі жолы уақытында тексеруге тырыс."
+
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* күнделікті міндеттемесін орындады: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Бүгін *{hero_name}* күнделікті міндеттемесін өткізіп алды: _{title}_."
 

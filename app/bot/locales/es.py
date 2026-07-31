@@ -375,6 +375,11 @@ COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Como prometí — aquí está tu recordat
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — ¡hecho!\n\n🔥 Racha: {streak} días\n✨ +{xp} XP\n\n_{quote}_"
 COMMIT_CHECKIN_NO_RESPONSE = "Entendido.\n\n_{quote}_"
 
+# Barrido de medianoche: el compromiso quedó sin respuesta (Sí/No/Recordar
+# más tarde) hasta el final del día — racha reiniciada automáticamente,
+# se notifica al usuario por privado.
+COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — el compromiso no espera. Racha reiniciada, no hubo respuesta.\n\nLa próxima vez intenta revisar a tiempo."
+
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* cumplió su compromiso diario: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Hoy *{hero_name}* no cumplió su compromiso diario: _{title}_."
 

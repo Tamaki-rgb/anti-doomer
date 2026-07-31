@@ -415,6 +415,10 @@ COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ As promised — here's your reminder.\n\n
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — done!\n\n🔥 Streak: {streak} days\n✨ +{xp} XP\n\n_{quote}_"
 COMMIT_CHECKIN_NO_RESPONSE = "Got it.\n\n_{quote}_"
 
+# Midnight sweep: the commitment was left unanswered (Yes/No/Snooze) until
+# end of day — streak reset automatically, user notified via DM.
+COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — the commitment doesn't wait. Streak reset, no answer was given.\n\nTry to check in on time next time."
+
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* kept their daily commitment: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Today *{hero_name}* missed their daily commitment: _{title}_."
 

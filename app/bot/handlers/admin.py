@@ -21,7 +21,7 @@ from telegram.ext import (
 )
 
 from app.bot.locales import get_locale
-from app.config import ADMIN_USER_ID
+from app.config import ADMIN_USER_IDS
 from app.db.session import session_scope
 from app.domain import balance
 from app.domain.enums import ItemType
@@ -37,7 +37,7 @@ START_TIME = time.time()
 
 
 def is_admin(uid: int) -> bool:
-    return uid == ADMIN_USER_ID
+    return uid in ADMIN_USER_IDS
 
 
 def admin_only(func):
