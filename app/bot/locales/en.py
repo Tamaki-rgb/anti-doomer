@@ -6,8 +6,21 @@ from app.bot.locales import common
 
 DIFFICULTY_LABELS = {'easy': '🟢 Easy', 'medium': '🟡 Medium', 'hard': '🔴 Hard'}
 
-LEVEL_NAMES = {1: 'Recruit', 2: 'Adventurer', 3: 'Pathfinder', 4: 'Hunter', 5: 'Legend'}
-REPUTATION_TITLE_NAMES = ['Recruit', 'Adventurer', 'Pathfinder', 'Procrastination Hunter', 'Guild Legend']
+LEVEL_NAMES = {
+    1: 'Recruit', 2: 'Adventurer', 3: 'Pathfinder', 4: 'Hunter', 5: 'Legend',
+    6: 'Veteran', 7: 'Master of Discipline', 8: 'Hero of Order', 9: 'Wanderer of Will',
+    10: 'Knight of Productivity', 11: 'Keeper of Time', 12: 'Strategist', 13: 'Warlord',
+    14: 'Archon of Will', 15: 'Titan of Discipline', 16: 'Lord of Habits', 17: 'Supreme Guardian',
+    18: 'Unbreakable', 19: 'Archmage of Focus', 20: 'Legendary Hero', 21: 'Mythical Wanderer',
+    22: 'Immortal', 23: 'Lord of Time', 24: 'Avatar of Discipline', 25: 'Shaper of Destiny',
+    26: 'Keeper of Eternity', 27: 'Demiurge of Order', 28: 'Absolute Will', 29: 'Being of Legend',
+    30: 'Lord of Anti-Doomer',
+}
+REPUTATION_TITLE_NAMES = [
+    'Recruit', 'Adventurer', 'Pathfinder', 'Procrastination Hunter', 'Guild Legend',
+    'Keeper of Honor', 'Pillar of the Community', 'Symbol of Trust', 'Living Legend',
+    'Icon of the Guild', 'Voice of the People',
+]
 
 
 def get_title(reputation: int) -> str:
@@ -91,6 +104,19 @@ LEADERBOARD_HEADER = "🏆 *Guild Leaderboard «{guild_title}»*\n\n"
 LEADERBOARD_ROW = "{rank}. {medal} *{hero_name}* — {reputation} pts | Lv.{level} _{title}_\n"
 LEADERBOARD_EMPTY = "😔 No members in the guild yet."
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+LEADERBOARD_MENU_HEADER = "🏆 *Leaderboard*\n"
+LEADERBOARD_MENU_BTN = "🏆 Leaderboard"
+LEADERBOARD_YOUR_GUILD_RANK = "📍 Your rank in guild «{guild_title}»: *#{rank}* of {total}\n"
+LEADERBOARD_NOT_IN_GUILD = "📍 You're not in a guild yet.\n"
+LEADERBOARD_XP_BTN = "🌍 Top-10 by XP"
+LEADERBOARD_REP_BTN = "🌍 Top-10 by Reputation"
+LEADERBOARD_BACK_BTN = "◀️ Back"
+GLOBAL_LEADERBOARD_XP_HEADER = "🌍 *Global Top-10 — by XP*\n\n"
+GLOBAL_LEADERBOARD_REP_HEADER = "🌍 *Global Top-10 — by Reputation*\n\n"
+GLOBAL_LEADERBOARD_XP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {xp} XP | Lv.{level}\n"
+GLOBAL_LEADERBOARD_REP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {reputation} rep | _{title}_\n"
+GLOBAL_LEADERBOARD_NO_GUILD = "no guild"
 
 HISTORY_HEADER = "📖 *Guild History «{guild_title}»*\n\n"
 HISTORY_EMPTY = "📭 No events in the guild yet."
@@ -183,6 +209,11 @@ MENU_GUILD         = "🏰 Guild"
 PROFILE_SETTINGS_BTN = "⚙️ Settings"
 PROFILE_STATS_BTN = "📈 Stats"
 PROFILE_PETS_BTN = "🐾 Pets & Gear"
+PROFILE_REFERRALS_BTN = "👥 Referrals"
+REFERRAL_INFO_HEADER = "👥 *Your Referrals*\n\nYour link: {link}\n\nConfirmed: *{confirmed}* of {total} invited\n_(confirmed = completed at least 1 quest)_\n"
+REFERRAL_CONFIRMED_MARK = "✅"
+REFERRAL_PENDING_MARK = "⏳"
+REFERRAL_ROW = "{status} {hero_name}\n"
 PETS_COMING_SOON = "🐾 *Pets & Gear*\n\nThis section is coming soon. The foundation is already in place — just needs content."
 GUILD_HISTORY_BTN = "📖 History"
 GUILD_SWITCH_BTN = "🔄 Switch guild"
@@ -364,6 +395,7 @@ NEED_VOTES_LINE = "\n\n_Votes needed: {votes_needed}_"
 PROOF_FROM = "Proof from {hero_name}"
 STREAK_CELEBRATION = "🎉 *{streak} wins in a row!*"
 TITLE_GRANTED_GROUP = "🎖 *{hero_name}* earned the title «{title_name}»!"
+REFERRAL_TITLE_GRANTED_MSG = "🎉 Your referral completed their first quest! You earned the title: *{title_name}*"
 GM_TOP3_CARD_CAPTION = "🎴 *Card «{card_name}»* for top-3 in the guild!"
 SUPPORT_ALREADY_SENT = "💪 Support was already sent!"
 SUPPORT_SENT = "💪 You supported your teammate!"
@@ -418,6 +450,9 @@ COMMIT_CHECKIN_NO_RESPONSE = "Got it.\n\n_{quote}_"
 # Midnight sweep: the commitment was left unanswered (Yes/No/Snooze) until
 # end of day — streak reset automatically, user notified via DM.
 COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — the commitment doesn't wait. Streak reset, no answer was given.\n\nTry to check in on time next time."
+
+# The streak freeze auto-activated instead of an honest "didn't answer in time".
+COMMIT_STREAK_FREEZE_USED_MSG = "❄️ *«{title}»* — you didn't answer in time, but your ❄️ streak freeze saved your {streak}-day streak!\n\nNo freezes left — answer yourself next time."
 
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* kept their daily commitment: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Today *{hero_name}* missed their daily commitment: _{title}_."

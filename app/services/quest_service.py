@@ -37,7 +37,7 @@ def create_quest(
     deadline: datetime, description: str | None = None,
     quest_type: str = QuestType.SOLO.value,
 ) -> Quest:
-    points, xp = balance.base_reward_for(difficulty)
+    points, xp = balance.base_reward_for(difficulty, quest_type)
     quest = Quest(
         user_id=user_id, guild_id=guild_id, title=title, description=description,
         difficulty=str(difficulty), reward_points=points, xp_reward=xp,
@@ -164,6 +164,9 @@ class QuestCompletionResult:
     new_cards: list[dict] = field(default_factory=list)
     leaderboard_rewards: list[dict] = field(default_factory=list)
     new_achievement_codes: list[str] = field(default_factory=list)
+    referrer_new_titles: list[dict] = field(default_factory=list)
+    referrer_telegram_id: int | None = None
+    referrer_language_code: str | None = None
 
 
 def complete_quest_and_reward(db: Session, quest: Quest, author: User, guild: Guild) -> QuestCompletionResult:
@@ -192,12 +195,30 @@ def complete_quest_and_reward(db: Session, quest: Quest, author: User, guild: Gu
 
     guild_service.log_event(db, guild.id, "quest_completed", user_id=author.id, quest_id=quest.id)
 
+    # Рефералка: "подтверждение" реферала — это именно ПЕРВЫЙ выполненный им
+    # квест (quests_done уже инкрементирован строкой add_reputation_and_xp
+    # выше, поэтому == 1 здесь значит "только что стал 1"). Проверяем титулы
+    # РЕФЕРЕРА, а не самого author — см. domain/rewards.REFERRAL_RULES.
+    referrer_new_titles: list[dict] = []
+    referrer_telegram_id = None
+    referrer_language_code = None
+    if author.referred_by_user_id is not None and author.quests_done == 1:
+        referrer = user_service.get_user_by_id(db, author.referred_by_user_id)
+        if referrer:
+            confirmed = user_service.count_confirmed_referrals(db, referrer.id)
+            referrer_new_titles = rewards_service.check_referral_rewards(db, referrer.id, confirmed)
+            if referrer_new_titles:
+                referrer_telegram_id = referrer.telegram_user_id
+                referrer_language_code = referrer.language_code
+
     return QuestCompletionResult(
         quest=quest, author=author, guild=guild,
         reputation_gained=final_reputation, xp_gained=final_xp,
         new_streak=author.current_streak, new_win_streak=new_win_streak,
         new_titles=reward_result["titles"], new_cards=reward_result["cards"],
         leaderboard_rewards=leaderboard_rewards, new_achievement_codes=achievement_codes,
+        referrer_new_titles=referrer_new_titles, referrer_telegram_id=referrer_telegram_id,
+        referrer_language_code=referrer_language_code,
     )
 
 

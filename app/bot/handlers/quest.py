@@ -27,6 +27,7 @@ from app.bot.keyboards.quest import (
 from app.bot.locales import get_locale
 from app.bot.media import send_guild_gif
 from app.db.session import session_scope
+from app.domain import balance
 from app.domain.enums import ProofType, QuestStatus
 from app.services import guild_service, media_service, quest_service, user_service
 
@@ -249,13 +250,19 @@ async def my_quests(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         quests = quest_service.get_active_quests(db, user.id)
 
         if not quests:
-            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")]])
+            keyboard = InlineKeyboardMarkup([
+                [InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")],
+                [InlineKeyboardButton(t.LEADERBOARD_MENU_BTN, callback_data="menu:leaderboard")],
+            ])
             await update.message.reply_text(t.NO_ACTIVE_QUESTS, parse_mode="Markdown", reply_markup=keyboard)
             return
 
         now = datetime.utcnow()
         text = t.MY_QUESTS_HEADER
-        buttons = [[InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")]]
+        buttons = [
+            [InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")],
+            [InlineKeyboardButton(t.LEADERBOARD_MENU_BTN, callback_data="menu:leaderboard")],
+        ]
         for q in quests:
             icon = "📋" if q.status == QuestStatus.PENDING_REVIEW.value else "⚔️"
             delta = q.deadline - now
@@ -399,6 +406,15 @@ async def handle_vote(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             await query.answer(t.VOTE_ALREADY, show_alert=True)
             return
 
+        if vote:
+            # Небольшая репутация за подтверждающий голос — только "да", не
+            # "нет" (иначе поощряли бы токсичное отклонение чужих квестов).
+            # См. обсуждение в чате: репутация теперь больше отражает
+            # социальную/групповую активность, а не только личный объём.
+            # add_reputation_only (не add_reputation_and_xp!) — голосующий не
+            # выполнял квест, инкремент quests_done тут был бы багом.
+            user_service.add_reputation_only(db, voter, balance.VOTE_REPUTATION_REWARD)
+
         await query.answer(t.VOTE_REGISTERED)
 
         guild = guild_service.get_guild_by_id(db, quest.guild_id)
@@ -428,6 +444,8 @@ async def handle_vote(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
                 level=author.level, level_name=author_t.get_level_name(author.level),
                 new_win_streak=result.new_win_streak, new_titles=result.new_titles,
                 new_cards=result.new_cards, leaderboard_rewards=result.leaderboard_rewards,
+                referrer_new_titles=result.referrer_new_titles, referrer_telegram_id=result.referrer_telegram_id,
+                referrer_language_code=result.referrer_language_code,
             )
         elif no_votes >= votes_needed:
             quest_service.reject_quest(db, quest, author, guild)
@@ -509,6 +527,23 @@ async def _notify_quest_completed(context: ContextTypes.DEFAULT_TYPE, author_t, 
             chat_id=lb["telegram_user_id"], photo=lb["file_id"],
             caption=lb_t.GM_TOP3_CARD_CAPTION.format(card_name=lb["name"]), parse_mode="Markdown",
         )
+
+    # Рефералка: реферер мог получить новый титул за то, что ЭТОТ автор
+    # (которого он пригласил) только что выполнил свой первый квест — см.
+    # quest_service.py::complete_quest_and_reward. Уведомляем отдельным DM,
+    # т.к. реферер — не обязательно тот же человек и не обязательно онлайн
+    # в этом диалоге.
+    if n.get("referrer_new_titles") and n.get("referrer_telegram_id"):
+        ref_t = get_locale(n.get("referrer_language_code") or "en")
+        for title_info in n["referrer_new_titles"]:
+            try:
+                await context.bot.send_message(
+                    chat_id=n["referrer_telegram_id"],
+                    text=ref_t.REFERRAL_TITLE_GRANTED_MSG.format(title_name=title_info["name"]),
+                    parse_mode="Markdown",
+                )
+            except Exception:
+                logger.exception("Не удалось уведомить реферера %s о новом титуле", n["referrer_telegram_id"])
 
 
 def _description_line(description: str | None) -> str:

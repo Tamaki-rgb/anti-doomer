@@ -6,8 +6,21 @@ from app.bot.locales import common
 
 DIFFICULTY_LABELS = {'easy': '🟢 Легко', 'medium': '🟡 Средне', 'hard': '🔴 Сложно'}
 
-LEVEL_NAMES = {1: 'Новобранец', 2: 'Авантюрист', 3: 'Следопыт', 4: 'Охотник', 5: 'Легенда'}
-REPUTATION_TITLE_NAMES = ['Новобранец', 'Авантюрист', 'Следопыт', 'Охотник на Прокрастинацию', 'Легенда Гильдии']
+LEVEL_NAMES = {
+    1: 'Новобранец', 2: 'Авантюрист', 3: 'Следопыт', 4: 'Охотник', 5: 'Легенда',
+    6: 'Ветеран', 7: 'Мастер Дисциплины', 8: 'Герой Порядка', 9: 'Странник Воли',
+    10: 'Рыцарь Продуктивности', 11: 'Хранитель Времени', 12: 'Стратег', 13: 'Полководец',
+    14: 'Архонт Воли', 15: 'Титан Дисциплины', 16: 'Повелитель Привычек', 17: 'Верховный Страж',
+    18: 'Несокрушимый', 19: 'Архимаг Фокуса', 20: 'Легендарный Герой', 21: 'Мифический Странник',
+    22: 'Бессмертный', 23: 'Владыка Времени', 24: 'Аватар Дисциплины', 25: 'Вершитель Судьбы',
+    26: 'Хранитель Вечности', 27: 'Демиург Порядка', 28: 'Абсолют Воли', 29: 'Существо Легенды',
+    30: 'Повелитель Антидумера',
+}
+REPUTATION_TITLE_NAMES = [
+    'Новобранец', 'Авантюрист', 'Следопыт', 'Охотник на Прокрастинацию', 'Легенда Гильдии',
+    'Хранитель Чести', 'Столп Сообщества', 'Символ Доверия', 'Живая Легенда',
+    'Икона Гильдии', 'Голос Народа',
+]
 
 
 def get_title(reputation: int) -> str:
@@ -231,6 +244,20 @@ LEADERBOARD_HEADER = "🏆 *Лидеры гильдии «{guild_title}»*\n\n"
 LEADERBOARD_ROW = "{rank}. {medal} *{hero_name}* — {reputation} очков | Ур.{level} _{title}_\n"
 LEADERBOARD_EMPTY = "😔 В гильдии пока нет участников."
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+# Меню лидерборда (кнопка внутри "Мои квесты" — см. app/bot/handlers/quest.py::my_quests)
+LEADERBOARD_MENU_HEADER = "🏆 *Лидерборд*\n"
+LEADERBOARD_MENU_BTN = "🏆 Лидерборд"
+LEADERBOARD_YOUR_GUILD_RANK = "📍 Твоё место в гильдии «{guild_title}»: *#{rank}* из {total}\n"
+LEADERBOARD_NOT_IN_GUILD = "📍 Ты пока не состоишь в гильдии.\n"
+LEADERBOARD_XP_BTN = "🌍 Топ-10 по XP"
+LEADERBOARD_REP_BTN = "🌍 Топ-10 по Репутации"
+LEADERBOARD_BACK_BTN = "◀️ Назад"
+GLOBAL_LEADERBOARD_XP_HEADER = "🌍 *Глобальный топ-10 — по XP*\n\n"
+GLOBAL_LEADERBOARD_REP_HEADER = "🌍 *Глобальный топ-10 — по Репутации*\n\n"
+GLOBAL_LEADERBOARD_XP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {xp} XP | Ур.{level}\n"
+GLOBAL_LEADERBOARD_REP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {reputation} репутации | _{title}_\n"
+GLOBAL_LEADERBOARD_NO_GUILD = "без гильдии"
 
 # ──────────────────────────────────────────
 # История гильдии
@@ -468,6 +495,11 @@ MENU_GUILD         = "🏰 Гильдия"
 PROFILE_SETTINGS_BTN = "⚙️ Настройки"
 PROFILE_STATS_BTN = "📈 Статистика"
 PROFILE_PETS_BTN = "🐾 Питомцы и снаряжение"
+PROFILE_REFERRALS_BTN = "👥 Рефералы"
+REFERRAL_INFO_HEADER = "👥 *Твои рефералы*\n\nТвоя ссылка: {link}\n\nПодтверждено: *{confirmed}* из {total} приглашённых\n_(подтверждён = выполнил хотя бы 1 квест)_\n"
+REFERRAL_CONFIRMED_MARK = "✅"
+REFERRAL_PENDING_MARK = "⏳"
+REFERRAL_ROW = "{status} {hero_name}\n"
 PETS_COMING_SOON = "🐾 *Питомцы и снаряжение*\n\nЭтот раздел скоро появится. Фундамент уже заложен — осталось наполнить содержанием."
 GUILD_HISTORY_BTN = "📖 История"
 GUILD_SWITCH_BTN = "🔄 Сменить гильдию"
@@ -649,6 +681,7 @@ NEED_VOTES_LINE = "\n\n_Нужно голосов: {votes_needed}_"
 PROOF_FROM = "Доказательство от {hero_name}"
 STREAK_CELEBRATION = "🎉 *{streak} побед подряд!*"
 TITLE_GRANTED_GROUP = "🎖 *{hero_name}* получил титул «{title_name}»!"
+REFERRAL_TITLE_GRANTED_MSG = "🎉 Твой реферал выполнил первый квест! Ты получил титул: *{title_name}*"
 GM_TOP3_CARD_CAPTION = "🎴 *Карточка «{card_name}»* за топ-3 гильдии!"
 SUPPORT_ALREADY_SENT = "💪 Поддержка уже была отправлена!"
 SUPPORT_SENT = "💪 Ты поддержал товарища!"
@@ -704,6 +737,9 @@ COMMIT_CHECKIN_NO_RESPONSE = "Принято.\n\n_{quote}_"
 # Полуночный sweep: обязательство осталось без ответа (Да/Нет/Напомнить позже)
 # до конца дня — стрик сброшен автоматически, пользователь уведомляется в личку.
 COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — обязанность не ждёт. Стрик сброшен, ответа не было.\n\nВ следующий раз постарайся проверить вовремя."
+
+# Стрик-фриз сработал автоматически вместо честного "не успел ответить".
+COMMIT_STREAK_FREEZE_USED_MSG = "❄️ *«{title}»* — ты не ответил вовремя, но твой ❄️ стрик-фриз спас серию из {streak} дней!\n\nФризов больше нет — в следующий раз отвечай сам."
 
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* выполнил своё ежедневное обязательство: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Сегодня *{hero_name}* пропустил своё ежедневное обязательство: _{title}_."

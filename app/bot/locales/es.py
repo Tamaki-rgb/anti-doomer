@@ -6,8 +6,21 @@ from app.bot.locales import common
 
 DIFFICULTY_LABELS = {'easy': '🟢 Fácil', 'medium': '🟡 Medio', 'hard': '🔴 Difícil'}
 
-LEVEL_NAMES = {1: 'Recluta', 2: 'Aventurero', 3: 'Explorador', 4: 'Cazador', 5: 'Leyenda'}
-REPUTATION_TITLE_NAMES = ['Recluta', 'Aventurero', 'Explorador', 'Cazador', 'Leyenda']
+LEVEL_NAMES = {
+    1: 'Recluta', 2: 'Aventurero', 3: 'Explorador', 4: 'Cazador', 5: 'Leyenda',
+    6: 'Veterano', 7: 'Maestro de la Disciplina', 8: 'Héroe del Orden', 9: 'Errante de la Voluntad',
+    10: 'Caballero de la Productividad', 11: 'Guardián del Tiempo', 12: 'Estratega', 13: 'Señor de la Guerra',
+    14: 'Arconte de la Voluntad', 15: 'Titán de la Disciplina', 16: 'Señor de los Hábitos', 17: 'Guardián Supremo',
+    18: 'Inquebrantable', 19: 'Archimago del Enfoque', 20: 'Héroe Legendario', 21: 'Errante Mítico',
+    22: 'Inmortal', 23: 'Señor del Tiempo', 24: 'Avatar de la Disciplina', 25: 'Forjador del Destino',
+    26: 'Guardián de la Eternidad', 27: 'Demiurgo del Orden', 28: 'Voluntad Absoluta', 29: 'Ser de Leyenda',
+    30: 'Señor del Antidoomer',
+}
+REPUTATION_TITLE_NAMES = [
+    'Recluta', 'Aventurero', 'Explorador', 'Cazador', 'Leyenda',
+    'Guardián del Honor', 'Pilar de la Comunidad', 'Símbolo de Confianza', 'Leyenda Viviente',
+    'Ícono del Gremio', 'Voz del Pueblo',
+]
 
 
 def get_title(reputation: int) -> str:
@@ -72,6 +85,19 @@ LEADERBOARD_HEADER="🏆 *«{guild_title}» Líderes*\n\n"
 LEADERBOARD_ROW="{rank}. {medal} *{hero_name}* — {reputation} | Nv.{level} _{title}_\n"
 LEADERBOARD_EMPTY="😔 Sin miembros."
 MEDALS={1:"🥇",2:"🥈",3:"🥉"}
+
+LEADERBOARD_MENU_HEADER = "🏆 *Clasificación*\n"
+LEADERBOARD_MENU_BTN = "🏆 Clasificación"
+LEADERBOARD_YOUR_GUILD_RANK = "📍 Tu puesto en el gremio «{guild_title}»: *#{rank}* de {total}\n"
+LEADERBOARD_NOT_IN_GUILD = "📍 Aún no perteneces a ningún gremio.\n"
+LEADERBOARD_XP_BTN = "🌍 Top-10 por XP"
+LEADERBOARD_REP_BTN = "🌍 Top-10 por Reputación"
+LEADERBOARD_BACK_BTN = "◀️ Volver"
+GLOBAL_LEADERBOARD_XP_HEADER = "🌍 *Top-10 Global — por XP*\n\n"
+GLOBAL_LEADERBOARD_REP_HEADER = "🌍 *Top-10 Global — por Reputación*\n\n"
+GLOBAL_LEADERBOARD_XP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {xp} XP | Nv.{level}\n"
+GLOBAL_LEADERBOARD_REP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {reputation} rep | _{title}_\n"
+GLOBAL_LEADERBOARD_NO_GUILD = "sin gremio"
 HISTORY_HEADER="📖 *«{guild_title}» Historia*\n\n"
 HISTORY_EMPTY="📭 Sin eventos."
 HISTORY_EVENT_TEMPLATES={"new_member":"⚔️ *{hero_name}* se unió","new_quest":"📜 *{hero_name}* tomó «{quest_title}»","quest_completed":"🏆 *{hero_name}* completó «{quest_title}»","quest_failed":"💔 *{hero_name}* falló «{quest_title}»","quest_pending":"📋 *{hero_name}* envió «{quest_title}»","quest_rejected":"❌ Rechazada «{quest_title}»","role_changed":"🛡 Rol de *{hero_name}* cambiado","team_quest":"⚔️ Equipo «{quest_title}»","achievement":"🏅 *{hero_name}* logró algo","commitment_done":"📿 *{hero_name}* cumplió su compromiso «{quest_title}»","commitment_missed":"📿 *{hero_name}* no cumplió su compromiso «{quest_title}»"}
@@ -143,6 +169,11 @@ MENU_GUILD         = "🏰 Gremio"
 PROFILE_SETTINGS_BTN = "⚙️ Ajustes"
 PROFILE_STATS_BTN = "📈 Estadísticas"
 PROFILE_PETS_BTN = "🐾 Mascotas y equipo"
+PROFILE_REFERRALS_BTN = "👥 Referidos"
+REFERRAL_INFO_HEADER = "👥 *Tus Referidos*\n\nTu enlace: {link}\n\nConfirmados: *{confirmed}* de {total} invitados\n_(confirmado = completó al menos 1 misión)_\n"
+REFERRAL_CONFIRMED_MARK = "✅"
+REFERRAL_PENDING_MARK = "⏳"
+REFERRAL_ROW = "{status} {hero_name}\n"
 PETS_COMING_SOON = "🐾 *Mascotas y equipo*\n\nEsta sección llegará pronto. La base ya está lista — solo falta el contenido."
 GUILD_HISTORY_BTN = "📖 Historial"
 GUILD_SWITCH_BTN = "🔄 Cambiar de gremio"
@@ -324,6 +355,7 @@ NEED_VOTES_LINE = "\n\n_Votos necesarios: {votes_needed}_"
 PROOF_FROM = "Prueba de {hero_name}"
 STREAK_CELEBRATION = "🎉 *¡{streak} victorias seguidas!*"
 TITLE_GRANTED_GROUP = "🎖 ¡*{hero_name}* obtuvo el título «{title_name}»!"
+REFERRAL_TITLE_GRANTED_MSG = "🎉 ¡Tu referido completó su primera misión! Ganaste el título: *{title_name}*"
 GM_TOP3_CARD_CAPTION = "🎴 *¡Carta «{card_name}»* por el top-3 del gremio!"
 SUPPORT_ALREADY_SENT = "💪 ¡El apoyo ya fue enviado!"
 SUPPORT_SENT = "💪 ¡Apoyaste a tu compañero!"
@@ -379,6 +411,9 @@ COMMIT_CHECKIN_NO_RESPONSE = "Entendido.\n\n_{quote}_"
 # más tarde) hasta el final del día — racha reiniciada automáticamente,
 # se notifica al usuario por privado.
 COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — el compromiso no espera. Racha reiniciada, no hubo respuesta.\n\nLa próxima vez intenta revisar a tiempo."
+
+# El congelador de racha se activó automáticamente en lugar de un "no respondiste a tiempo" honesto.
+COMMIT_STREAK_FREEZE_USED_MSG = "❄️ *«{title}»* — no respondiste a tiempo, ¡pero tu ❄️ congelador de racha salvó tu racha de {streak} días!\n\nYa no te quedan congeladores — la próxima vez responde tú mismo."
 
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* cumplió su compromiso diario: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Hoy *{hero_name}* no cumplió su compromiso diario: _{title}_."

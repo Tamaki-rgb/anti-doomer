@@ -91,6 +91,79 @@ def test_sweep_does_not_touch_todays_pending_log(db):
     assert commitment.current_streak == 3
 
 
+def test_apply_streak_freezes_protects_streak_and_consumes_token(db):
+    user = _make_user(db)
+    commitment = commitment_service.create_commitment(db, user.id, "Английский")
+    commitment.current_streak = 10
+    yesterday = date.today() - timedelta(days=1)
+    commitment_service.create_pending_log(db, commitment.id, today=yesterday)
+    assert user.streak_freeze_available == 1  # дефолт по миграции
+
+    frozen = commitment_service.apply_streak_freezes(db)
+
+    assert commitment in frozen
+    assert commitment.current_streak == 10  # НЕ сброшен
+    assert user.streak_freeze_available == 0  # токен потрачен
+    log = commitment_service.get_today_log(db, commitment.id, today=yesterday)
+    assert log.status == CommitmentLogStatus.NO.value  # честно: ответа не было
+
+    # После заморозки sweep_expired_pending этот лог уже не видит (не PENDING).
+    affected = commitment_service.sweep_expired_pending(db)
+    assert affected == []
+    assert commitment.current_streak == 10
+
+
+def test_apply_streak_freezes_does_nothing_without_available_freeze(db):
+    user = _make_user(db)
+    user.streak_freeze_available = 0
+    commitment = commitment_service.create_commitment(db, user.id, "Английский")
+    commitment.current_streak = 5
+    yesterday = date.today() - timedelta(days=1)
+    commitment_service.create_pending_log(db, commitment.id, today=yesterday)
+
+    frozen = commitment_service.apply_streak_freezes(db)
+
+    assert frozen == []
+    assert commitment.current_streak == 5  # ещё не сброшен — это сделает sweep_expired_pending
+    affected = commitment_service.sweep_expired_pending(db)
+    assert commitment in affected
+    assert commitment.current_streak == 0
+
+
+def test_apply_streak_freezes_not_wasted_on_zero_streak(db):
+    user = _make_user(db)
+    commitment = commitment_service.create_commitment(db, user.id, "Английский")
+    commitment.current_streak = 0
+    yesterday = date.today() - timedelta(days=1)
+    commitment_service.create_pending_log(db, commitment.id, today=yesterday)
+
+    frozen = commitment_service.apply_streak_freezes(db)
+
+    assert frozen == []
+    assert user.streak_freeze_available == 1  # токен не потрачен впустую
+
+
+def test_apply_streak_freezes_only_protects_one_commitment_per_user(db):
+    user = _make_user(db)
+    older = commitment_service.create_commitment(db, user.id, "Раньше созданное")
+    newer = commitment_service.create_commitment(db, user.id, "Позже созданное")
+    older.current_streak = 3
+    newer.current_streak = 7
+    yesterday = date.today() - timedelta(days=1)
+    commitment_service.create_pending_log(db, older.id, today=yesterday)
+    commitment_service.create_pending_log(db, newer.id, today=yesterday)
+
+    frozen = commitment_service.apply_streak_freezes(db)
+
+    assert frozen == [older]  # раньше созданное — защищено единственным токеном
+    assert older.current_streak == 3
+    assert user.streak_freeze_available == 0
+
+    affected = commitment_service.sweep_expired_pending(db)
+    assert affected == [newer]  # на второе токена уже не хватило — сбрасывается как обычно
+    assert newer.current_streak == 0
+
+
 def test_stats_percentage_capped_at_100(db):
     user = _make_user(db)
     commitment = commitment_service.create_commitment(db, user.id, "Английский")

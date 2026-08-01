@@ -41,6 +41,22 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             )
             return ConversationHandler.END
 
+        # Рефералка: /start ref_<user_id> — см. profile.py::show_referral_info
+        # за генерацией ссылки. Валидируем сразу (реферер должен существовать
+        # и не быть самим собой — второе тут неважно, т.к. это ещё
+        # незарегистрированный пользователь), чтобы в БД не улетел мусорный id.
+        referred_by_user_id = None
+        if context.args:
+            payload = context.args[0]
+            if payload.startswith("ref_"):
+                try:
+                    candidate_id = int(payload.removeprefix("ref_"))
+                except ValueError:
+                    candidate_id = None
+                if candidate_id is not None and user_service.get_user_by_id(db, candidate_id):
+                    referred_by_user_id = candidate_id
+        context.user_data["referred_by_user_id"] = referred_by_user_id
+
     keyboard = InlineKeyboardMarkup([
         [InlineKeyboardButton("🇷🇺 Русский", callback_data="lang:ru")],
         [InlineKeyboardButton("🇬🇧 English", callback_data="lang:en")],
@@ -93,6 +109,7 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
                 motivation=context.user_data["motivation"],
                 main_goal=context.user_data["main_goal"],
                 language_code=lang,
+                referred_by_user_id=context.user_data.get("referred_by_user_id"),
             )
             hero_name_out = user.hero_name
             main_goal_out = user.main_goal

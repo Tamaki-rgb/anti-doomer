@@ -102,6 +102,7 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         InlineKeyboardButton(t.PROFILE_SETTINGS_BTN, callback_data="profile:settings"),
     ], [
         InlineKeyboardButton(t.PROFILE_PETS_BTN, callback_data="profile:pets"),
+        InlineKeyboardButton(t.PROFILE_REFERRALS_BTN, callback_data="profile:referrals"),
     ]])
     if active_card_info:
         await msg.reply_photo(photo=active_card_info.image_file_id, caption=text, parse_mode="Markdown", reply_markup=profile_kb)
@@ -121,6 +122,36 @@ async def profile_pets_callback(update: Update, context: ContextTypes.DEFAULT_TY
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
         t = get_locale(user.language_code if user else "en")
     await query.message.reply_text(t.PETS_COMING_SOON, parse_mode="Markdown")
+
+
+async def profile_referrals_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Личная реферальная ссылка + список приглашённых (см.
+    user_service.get_referral_list/count_confirmed_referrals). "Подтверждён" =
+    выполнил хотя бы 1 квест — см. app/domain/rewards.REFERRAL_RULES за
+    порогами титулов.
+    """
+    query = update.callback_query
+    await query.answer()
+    with session_scope() as db:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        if not user:
+            return
+        t = get_locale(user.language_code)
+        invited = user_service.get_referral_list(db, user.id)
+        confirmed_count = sum(1 for u in invited if u.quests_done >= 1)
+
+    bot_username = (await context.bot.get_me()).username
+    link = f"https://t.me/{bot_username}?start=ref_{user.id}"
+
+    text = t.REFERRAL_INFO_HEADER.format(link=link, confirmed=confirmed_count, total=len(invited))
+    if invited:
+        text += "\n"
+        for u in invited:
+            status = t.REFERRAL_CONFIRMED_MARK if u.quests_done >= 1 else t.REFERRAL_PENDING_MARK
+            text += t.REFERRAL_ROW.format(status=status, hero_name=u.hero_name)
+
+    await query.message.reply_text(text, parse_mode="Markdown", disable_web_page_preview=True)
 
 
 async def open_profile_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -211,6 +242,94 @@ async def show_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -
         InlineKeyboardButton(t.GUILD_SWITCH_BTN, callback_data="guild:switch"),
     ]])
     await msg.reply_text(text, parse_mode="Markdown", reply_markup=guild_kb)
+
+
+async def _leaderboard_menu_text_and_kb(db, user):
+    t = get_locale(user.language_code)
+    text = t.LEADERBOARD_MENU_HEADER
+    rank_info = user_service.get_guild_rank(db, user)
+    if rank_info:
+        rank, total = rank_info
+        guild = guild_service.get_guild_by_id(db, user.active_guild_id)
+        text += t.LEADERBOARD_YOUR_GUILD_RANK.format(guild_title=guild.title, rank=rank, total=total)
+    else:
+        text += t.LEADERBOARD_NOT_IN_GUILD
+    kb = InlineKeyboardMarkup([[
+        InlineKeyboardButton(t.LEADERBOARD_XP_BTN, callback_data="global_lb:xp"),
+        InlineKeyboardButton(t.LEADERBOARD_REP_BTN, callback_data="global_lb:rep"),
+    ]])
+    return text, kb
+
+
+async def show_leaderboard_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Открывается по кнопке "🏆 Лидерборд" внутри "Мои квесты" (см.
+    app/bot/handlers/quest.py::my_quests) — НЕ путать с show_leaderboard()
+    выше, тот остался под кнопкой "Гильдия" без изменений. Здесь: место
+    в своей гильдии + переключение на глобальные топы (по XP / по репутации).
+    """
+    query = update.callback_query
+    if query:
+        await query.answer()
+    with session_scope() as db:
+        user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+        if not user:
+            return
+        text, kb = await _leaderboard_menu_text_and_kb(db, user)
+
+    msg = _target_message(update)
+    if msg:
+        await msg.reply_text(text, parse_mode="Markdown", reply_markup=kb)
+
+
+async def leaderboard_back_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    query = update.callback_query
+    await query.answer()
+    with session_scope() as db:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        if not user:
+            return
+        text, kb = await _leaderboard_menu_text_and_kb(db, user)
+    await query.edit_message_text(text, parse_mode="Markdown", reply_markup=kb)
+
+
+async def global_leaderboard_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Топ-10 по всему боту — по XP или по репутации (см. user_service.get_global_leaderboard)."""
+    query = update.callback_query
+    await query.answer()
+    _, order_by = query.data.split(":")  # "global_lb:xp" или "global_lb:rep"
+
+    with session_scope() as db:
+        user = user_service.get_user_by_telegram_id(db, query.from_user.id)
+        t = get_locale(user.language_code if user else "ru")
+        leaders = user_service.get_global_leaderboard(db, order_by=order_by, limit=10)
+
+        header = t.GLOBAL_LEADERBOARD_XP_HEADER if order_by == "xp" else t.GLOBAL_LEADERBOARD_REP_HEADER
+        text = header
+        for i, member in enumerate(leaders, start=1):
+            medal = t.MEDALS.get(i, "▸")
+            guild_name = (
+                member.active_guild.title
+                if member.active_guild_id and member.active_guild
+                else t.GLOBAL_LEADERBOARD_NO_GUILD
+            )
+            if order_by == "xp":
+                text += t.GLOBAL_LEADERBOARD_XP_ROW.format(
+                    rank=i, medal=medal, hero_name=member.hero_name, guild_name=guild_name,
+                    xp=member.xp, level=member.level,
+                )
+            else:
+                text += t.GLOBAL_LEADERBOARD_REP_ROW.format(
+                    rank=i, medal=medal, hero_name=member.hero_name, guild_name=guild_name,
+                    reputation=member.reputation, title=t.get_title(member.reputation),
+                )
+
+    kb = InlineKeyboardMarkup([
+        [InlineKeyboardButton(t.LEADERBOARD_XP_BTN, callback_data="global_lb:xp"),
+         InlineKeyboardButton(t.LEADERBOARD_REP_BTN, callback_data="global_lb:rep")],
+        [InlineKeyboardButton(t.LEADERBOARD_BACK_BTN, callback_data="menu:leaderboard_back")],
+    ])
+    await query.edit_message_text(text, parse_mode="Markdown", reply_markup=kb)
 
 
 async def guild_history_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

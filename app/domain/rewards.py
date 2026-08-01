@@ -35,6 +35,7 @@ class RewardContext:
     hard_quests_completed: int
     reputation: int
     level: int
+    confirmed_referrals: int = 0
 
 
 @dataclass(frozen=True)
@@ -90,6 +91,25 @@ ACHIEVEMENT_RULES: list[RewardRule] = [
     RewardRule("reputation_100", "achievement", "reputation_100",
                lambda c: c.reputation >= balance.ACHIEVEMENT_REPUTATION,
                f"{balance.ACHIEVEMENT_REPUTATION} репутации"),
+]
+
+# ── Рефералка: титулы за подтверждённых приглашённых ──────────────────
+# Коды/названия — в rewards_service.TITLE_SEED (там же остальные титулы,
+# засеиваются автоматически при старте, картинка не нужна). Пороги — в
+# balance.REFERRAL_MILESTONES. Проверяется НЕ у самого пригласившего в
+# момент его собственного действия, а у РЕФЕРЕРА в момент, когда
+# ПРИГЛАШЁННЫЙ выполняет свой первый квест — см.
+# quest_service.py::complete_quest_and_reward и user_service.count_confirmed_referrals.
+REFERRAL_TITLE_CODES: dict[int, str] = {
+    1: "referral_bard",
+    5: "referral_procrastination_boss",
+    15: "referral_recruiter_legend",
+    30: "referral_productivity_shepherd",
+}
+REFERRAL_RULES: list[RewardRule] = [
+    RewardRule(f"referral_{n}", ItemType.TITLE, REFERRAL_TITLE_CODES[n],
+               (lambda n: (lambda c: c.confirmed_referrals >= n))(n), f"{n} подтверждённых рефералов")
+    for n in balance.REFERRAL_MILESTONES
 ]
 
 

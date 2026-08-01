@@ -6,8 +6,21 @@ from app.bot.locales import common
 
 DIFFICULTY_LABELS = {'easy': '🟢 Kolay', 'medium': '🟡 Orta', 'hard': '🔴 Zor'}
 
-LEVEL_NAMES = {1: 'Acemi', 2: 'Maceracı', 3: 'İzci', 4: 'Avcı', 5: 'Efsane'}
-REPUTATION_TITLE_NAMES = ['Acemi', 'Maceracı', 'İzci', 'Erteleme Avcısı', 'Lonca Efsanesi']
+LEVEL_NAMES = {
+    1: 'Acemi', 2: 'Maceracı', 3: 'İzci', 4: 'Avcı', 5: 'Efsane',
+    6: 'Gazi', 7: 'Disiplin Ustası', 8: 'Düzen Kahramanı', 9: 'İrade Gezgini',
+    10: 'Üretkenlik Şövalyesi', 11: 'Zaman Bekçisi', 12: 'Stratejist', 13: 'Savaş Lordu',
+    14: 'İrade Arkonu', 15: 'Disiplin Titanı', 16: 'Alışkanlıklar Efendisi', 17: 'Yüce Muhafız',
+    18: 'Yıkılmaz', 19: 'Odak Baş Büyücüsü', 20: 'Efsanevi Kahraman', 21: 'Mitik Gezgin',
+    22: 'Ölümsüz', 23: 'Zaman Efendisi', 24: 'Disiplin Avatarı', 25: 'Kader Şekillendiricisi',
+    26: 'Sonsuzluk Bekçisi', 27: 'Düzen Demiurgosu', 28: 'Mutlak İrade', 29: 'Efsane Varlığı',
+    30: 'Anti-Doomer Efendisi',
+}
+REPUTATION_TITLE_NAMES = [
+    'Acemi', 'Maceracı', 'İzci', 'Erteleme Avcısı', 'Lonca Efsanesi',
+    'Onur Bekçisi', 'Topluluğun Direği', 'Güven Sembolü', 'Yaşayan Efsane',
+    'Loncanın İkonu', 'Halkın Sesi',
+]
 
 
 def get_title(reputation: int) -> str:
@@ -91,6 +104,19 @@ LEADERBOARD_HEADER = "🏆 *«{guild_title}» Lonca Sıralaması*\n\n"
 LEADERBOARD_ROW = "{rank}. {medal} *{hero_name}* — {reputation} puan | Sv.{level} _{title}_\n"
 LEADERBOARD_EMPTY = "😔 Loncada henüz üye yok."
 MEDALS = {1: "🥇", 2: "🥈", 3: "🥉"}
+
+LEADERBOARD_MENU_HEADER = "🏆 *Sıralama*\n"
+LEADERBOARD_MENU_BTN = "🏆 Sıralama"
+LEADERBOARD_YOUR_GUILD_RANK = "📍 «{guild_title}» loncasındaki sıran: *#{rank}* / {total}\n"
+LEADERBOARD_NOT_IN_GUILD = "📍 Henüz bir loncaya üye değilsin.\n"
+LEADERBOARD_XP_BTN = "🌍 XP'ye göre Top-10"
+LEADERBOARD_REP_BTN = "🌍 İtibara göre Top-10"
+LEADERBOARD_BACK_BTN = "◀️ Geri"
+GLOBAL_LEADERBOARD_XP_HEADER = "🌍 *Küresel Top-10 — XP'ye göre*\n\n"
+GLOBAL_LEADERBOARD_REP_HEADER = "🌍 *Küresel Top-10 — itibara göre*\n\n"
+GLOBAL_LEADERBOARD_XP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {xp} XP | Sv.{level}\n"
+GLOBAL_LEADERBOARD_REP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {reputation} itibar | _{title}_\n"
+GLOBAL_LEADERBOARD_NO_GUILD = "loncasız"
 
 HISTORY_HEADER = "📖 *«{guild_title}» Lonca Tarihi*\n\n"
 HISTORY_EMPTY = "📭 Loncada henüz etkinlik yok."
@@ -183,6 +209,11 @@ MENU_GUILD         = "🏰 Lonca"
 PROFILE_SETTINGS_BTN = "⚙️ Ayarlar"
 PROFILE_STATS_BTN = "📈 İstatistikler"
 PROFILE_PETS_BTN = "🐾 Evcil Hayvanlar ve Ekipman"
+PROFILE_REFERRALS_BTN = "👥 Referanslar"
+REFERRAL_INFO_HEADER = "👥 *Referansların*\n\nBağlantın: {link}\n\nOnaylanan: *{confirmed}* / {total} davet edilen\n_(onaylı = en az 1 görevi tamamladı)_\n"
+REFERRAL_CONFIRMED_MARK = "✅"
+REFERRAL_PENDING_MARK = "⏳"
+REFERRAL_ROW = "{status} {hero_name}\n"
 PETS_COMING_SOON = "🐾 *Evcil Hayvanlar ve Ekipman*\n\nBu bölüm yakında geliyor. Altyapı hazır — sadece içerik ekleniyor."
 GUILD_HISTORY_BTN = "📖 Geçmiş"
 GUILD_SWITCH_BTN = "🔄 Lonca değiştir"
@@ -364,6 +395,7 @@ NEED_VOTES_LINE = "\n\n_Gereken oy: {votes_needed}_"
 PROOF_FROM = "{hero_name} kanıtı"
 STREAK_CELEBRATION = "🎉 *{streak} art arda zafer!*"
 TITLE_GRANTED_GROUP = "🎖 *{hero_name}* «{title_name}» unvanını kazandı!"
+REFERRAL_TITLE_GRANTED_MSG = "🎉 Referansın ilk görevini tamamladı! Şu unvanı kazandın: *{title_name}*"
 GM_TOP3_CARD_CAPTION = "🎴 *«{card_name}» kartı* lonca ilk 3'ü için!"
 SUPPORT_ALREADY_SENT = "💪 Destek zaten gönderildi!"
 SUPPORT_SENT = "💪 Takım arkadaşını destekledin!"
@@ -419,6 +451,9 @@ COMMIT_CHECKIN_NO_RESPONSE = "Anlaşıldı.\n\n_{quote}_"
 # (Evet/Hayır/Sonra hatırlat) — seri otomatik sıfırlandı, kullanıcıya
 # özelden bildirim gönderilir.
 COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — yükümlülük beklemez. Seri sıfırlandı, yanıt verilmedi.\n\nBir dahaki sefere zamanında kontrol etmeye çalış."
+
+# Seri dondurma, dürüst bir "zamanında yanıt verilmedi" yerine otomatik devreye girdi.
+COMMIT_STREAK_FREEZE_USED_MSG = "❄️ *«{title}»* — zamanında yanıt vermedin, ama ❄️ seri dondurman {streak} günlük serini kurtardı!\n\nDondurma kalmadı — bir dahaki sefere kendin yanıtla."
 
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* günlük yükümlülüğünü yerine getirdi: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Bugün *{hero_name}* günlük yükümlülüğünü kaçırdı: _{title}_."

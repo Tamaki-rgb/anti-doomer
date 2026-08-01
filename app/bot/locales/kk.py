@@ -6,8 +6,21 @@ from app.bot.locales import common
 
 DIFFICULTY_LABELS = {'easy': '🟢 Жеңіл', 'medium': '🟡 Орташа', 'hard': '🔴 Қиын'}
 
-LEVEL_NAMES = {1: 'Жаңадан келген', 2: 'Авантюрист', 3: 'Іздеуші', 4: 'Аңшы', 5: 'Аңыз'}
-REPUTATION_TITLE_NAMES = ['Жаңадан келген', 'Авантюрист', 'Іздеуші', 'Кешіктіруші аңшы', 'Гильдия аңызы']
+LEVEL_NAMES = {
+    1: 'Жаңадан келген', 2: 'Авантюрист', 3: 'Іздеуші', 4: 'Аңшы', 5: 'Аңыз',
+    6: 'Ардагер', 7: 'Тәртіп Шебері', 8: 'Тәртіп Батыры', 9: 'Ерік Саяхатшысы',
+    10: 'Өнімділік Рыцары', 11: 'Уақыт Күзетшісі', 12: 'Стратег', 13: 'Қолбасшы',
+    14: 'Ерік Архоны', 15: 'Тәртіп Титаны', 16: 'Әдеттер Иесі', 17: 'Жоғарғы Күзетші',
+    18: 'Мызғымас', 19: 'Назар Архимагы', 20: 'Аңызға Айналған Батыр', 21: 'Мифтік Саяхатшы',
+    22: 'Өлмес', 23: 'Уақыт Иесі', 24: 'Тәртіп Аватары', 25: 'Тағдыр Жасаушы',
+    26: 'Мәңгілік Күзетшісі', 27: 'Тәртіп Демиургі', 28: 'Абсолютті Ерік', 29: 'Аңыз Жаратылысы',
+    30: 'Anti-Doomer Иесі',
+}
+REPUTATION_TITLE_NAMES = [
+    'Жаңадан келген', 'Авантюрист', 'Іздеуші', 'Кешіктіруші аңшы', 'Гильдия аңызы',
+    'Ар-намыс Күзетшісі', 'Қауымдастық Тірегі', 'Сенім Белгісі', 'Тірі Аңыз',
+    'Гильдия Иконасы', 'Халық Дауысы',
+]
 
 
 def get_title(reputation: int) -> str:
@@ -72,6 +85,19 @@ LEADERBOARD_HEADER="🏆 *«{guild_title}» үздіктері*\n\n"
 LEADERBOARD_ROW="{rank}. {medal} *{hero_name}* — {reputation} | Дең.{level} _{title}_\n"
 LEADERBOARD_EMPTY="😔 Мүше жоқ."
 MEDALS={1:"🥇",2:"🥈",3:"🥉"}
+
+LEADERBOARD_MENU_HEADER = "🏆 *Лидерборд*\n"
+LEADERBOARD_MENU_BTN = "🏆 Лидерборд"
+LEADERBOARD_YOUR_GUILD_RANK = "📍 «{guild_title}» гильдиясындағы орның: *#{rank}* / {total}\n"
+LEADERBOARD_NOT_IN_GUILD = "📍 Сен әлі гильдияда емессің.\n"
+LEADERBOARD_XP_BTN = "🌍 XP бойынша Топ-10"
+LEADERBOARD_REP_BTN = "🌍 Репутация бойынша Топ-10"
+LEADERBOARD_BACK_BTN = "◀️ Артқа"
+GLOBAL_LEADERBOARD_XP_HEADER = "🌍 *Жаhандық Топ-10 — XP бойынша*\n\n"
+GLOBAL_LEADERBOARD_REP_HEADER = "🌍 *Жаhандық Топ-10 — репутация бойынша*\n\n"
+GLOBAL_LEADERBOARD_XP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {xp} XP | Дең.{level}\n"
+GLOBAL_LEADERBOARD_REP_ROW = "{rank}. {medal} *{hero_name}* ({guild_name}) — {reputation} репутация | _{title}_\n"
+GLOBAL_LEADERBOARD_NO_GUILD = "гильдиясыз"
 HISTORY_HEADER="📖 *«{guild_title}» тарихы*\n\n"
 HISTORY_EMPTY="📭 Оқиға жоқ."
 HISTORY_EVENT_TEMPLATES={"new_member":"⚔️ *{hero_name}* қосылды","new_quest":"📜 *{hero_name}* тапсырма алды «{quest_title}»","quest_completed":"🏆 *{hero_name}* орындады «{quest_title}»","quest_failed":"💔 *{hero_name}* орындай алмады «{quest_title}»","quest_pending":"📋 *{hero_name}* жіберді «{quest_title}»","quest_rejected":"❌ *{hero_name}* қабылданбады «{quest_title}»","role_changed":"🛡 *{hero_name}* рөлі өзгертілді","team_quest":"⚔️ Топтық «{quest_title}»","achievement":"🏅 *{hero_name}* жетістік алды","commitment_done":"📿 *{hero_name}* міндеттемесін орындады «{quest_title}»","commitment_missed":"📿 *{hero_name}* міндеттемесін өткізіп алды «{quest_title}»"}
@@ -143,6 +169,11 @@ MENU_GUILD         = "🏰 Гильдия"
 PROFILE_SETTINGS_BTN = "⚙️ Баптаулар"
 PROFILE_STATS_BTN = "📈 Статистика"
 PROFILE_PETS_BTN = "🐾 Жануарлар мен жабдық"
+PROFILE_REFERRALS_BTN = "👥 Рефералдар"
+REFERRAL_INFO_HEADER = "👥 *Сенің рефералдарың*\n\nСенің сілтемең: {link}\n\nРастады: *{confirmed}* / {total} шақырылған\n_(растады = кемінде 1 квест орындады)_\n"
+REFERRAL_CONFIRMED_MARK = "✅"
+REFERRAL_PENDING_MARK = "⏳"
+REFERRAL_ROW = "{status} {hero_name}\n"
 PETS_COMING_SOON = "🐾 *Жануарлар мен жабдық*\n\nБұл бөлім жақында қосылады. Іргетасы дайын — тек мазмұны қалды."
 GUILD_HISTORY_BTN = "📖 Тарих"
 GUILD_SWITCH_BTN = "🔄 Гильдияны ауыстыру"
@@ -324,6 +355,7 @@ NEED_VOTES_LINE = "\n\n_Керек дауыстар: {votes_needed}_"
 PROOF_FROM = "{hero_name} дәлелі"
 STREAK_CELEBRATION = "🎉 *{streak} қатарынан жеңіс!*"
 TITLE_GRANTED_GROUP = "🎖 *{hero_name}* «{title_name}» атағын алды!"
+REFERRAL_TITLE_GRANTED_MSG = "🎉 Сенің рефералың алғашқы квестін орындады! Сен титул алдың: *{title_name}*"
 GM_TOP3_CARD_CAPTION = "🎴 *«{card_name}» карточкасы* гильдия топ-3 үшін!"
 SUPPORT_ALREADY_SENT = "💪 Қолдау бұрын жіберілген!"
 SUPPORT_SENT = "💪 Сен серігіңді қолдадың!"
@@ -379,6 +411,9 @@ COMMIT_CHECKIN_NO_RESPONSE = "Түсінікті.\n\n_{quote}_"
 # (Иә/Жоқ/Кейінірек еске салу) — серия автоматты түрде нөлденді, пайдаланушыға
 # жеке хабарлама жіберіледі.
 COMMIT_MISSED_MIDNIGHT_MSG = "🌙 *«{title}»* — міндеттеме күтпейді. Серия нөлденді, жауап берілмеді.\n\nКелесі жолы уақытында тексеруге тырыс."
+
+# Серия мұздатқышы автоматты түрде іске қосылды, "уақытында жауап берілмеді" дегеннің орнына.
+COMMIT_STREAK_FREEZE_USED_MSG = "❄️ *«{title}»* — уақытында жауап берілмеді, бірақ ❄️ серия мұздатқышың {streak} күндік серияңды сақтап қалды!\n\nМұздатқыш қалмады — келесі жолы өзің жауап бер."
 
 GROUP_COMMITMENT_DONE = "📿 *{hero_name}* күнделікті міндеттемесін орындады: _{title}_."
 GROUP_COMMITMENT_MISSED = "📿 Бүгін *{hero_name}* күнделікті міндеттемесін өткізіп алды: _{title}_."

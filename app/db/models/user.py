@@ -37,6 +37,22 @@ class User(Base):
     best_streak: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_completed_date: Mapped[date | None] = mapped_column(Date, nullable=True)
 
+    # "Стрик-фриз" — один билет, защищающий стрик обязательства от
+    # полуночного sweep-сброса (см. commitment_service.apply_streak_freezes).
+    # Один на пользователя по умолчанию; пополняется в будущем через
+    # Пропуск/Ивенты (сама логика пополнения пока не реализована — только
+    # счётчик, чтобы будущим фичам было куда начислять).
+    streak_freeze_available: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+
+    # Рефералка: кто пригласил этого пользователя (deep-link /start
+    # ref_<id>, см. app/bot/handlers/registration.py::start). "Подтверждён"
+    # ли реферал — НЕ отдельное поле, а вычисляется на лету
+    # (referred_by_user_id == X AND quests_done >= 1), см.
+    # user_service.count_confirmed_referrals/get_referral_list.
+    referred_by_user_id: Mapped[int | None] = mapped_column(
+        BigInteger().with_variant(Integer(), "sqlite"), ForeignKey("users.id"), nullable=True,
+    )
+
     language_code: Mapped[str] = mapped_column(String(5), default="ru", nullable=False)
     onboarding_done: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
 

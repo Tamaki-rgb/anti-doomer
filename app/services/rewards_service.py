@@ -41,6 +41,10 @@ TITLE_SEED: dict[str, tuple[str, str]] = {
     "reputation_master": ("Мастер репутации",      "500 очков репутации"),
     "level_max":         ("Легенда гильдии",       "Достигнут 5 уровень"),
     "early_bird":        ("Ранняя пташка",         "Один из первых 10 в гильдии"),
+    "referral_bard":                  ("Бард",                              "1 подтверждённый реферал"),
+    "referral_procrastination_boss":  ("Главный по борьбе с Прокрастинацией", "5 подтверждённых рефералов"),
+    "referral_recruiter_legend":      ("Легенда Вербовки",                  "15 подтверждённых рефералов"),
+    "referral_productivity_shepherd": ("Пастырь Продуктивности",            "30 подтверждённых рефералов"),
 }
 
 # Карточки требуют реальную картинку (Telegram file_id) — автоматически их
@@ -132,6 +136,28 @@ def check_achievements(db: Session, user: User, context: reward_rules.RewardCont
         if result is not None:
             granted_codes.append(rule.item_code)
     return granted_codes
+
+
+def check_referral_rewards(db: Session, referrer_id: int, confirmed_referrals: int) -> list[dict]:
+    """
+    Титулы за вербовку (см. domain/rewards.REFERRAL_RULES,
+    balance.REFERRAL_MILESTONES). Вызывается НЕ в момент действия самого
+    реферера, а в момент, когда ПРИГЛАШЁННЫЙ им пользователь выполняет свой
+    первый квест — см. quest_service.py::complete_quest_and_reward и
+    user_service.count_confirmed_referrals. Остальные поля RewardContext
+    здесь неважны (REFERRAL_RULES смотрит только на confirmed_referrals),
+    заполнены нулями намеренно.
+    """
+    context = reward_rules.RewardContext(
+        quests_done=0, current_streak=0, hard_quests_completed=0, reputation=0, level=1,
+        confirmed_referrals=confirmed_referrals,
+    )
+    new_titles = []
+    for rule in reward_rules.matching_rules(context, reward_rules.REFERRAL_RULES):
+        granted = _safe_grant(db, referrer_id, rule.item_type, rule.item_code)
+        if granted is not None:
+            new_titles.append(granted)
+    return new_titles
 
 
 def check_leaderboard_rewards(db: Session, guild_id: int) -> list[dict]:

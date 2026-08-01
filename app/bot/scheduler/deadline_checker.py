@@ -239,17 +239,42 @@ async def commitment_midnight_sweep(app: Application) -> None:
     пользователя в личку — по явному решению продукта отказались от прежней
     "тихой" философии именно для этого случая (сам факт неответа = осознанный
     пропуск, в отличие от честного "Нет").
+
+    Перед сбросом сначала применяются стрик-фризы (см.
+    commitment_service.apply_streak_freezes) — если у пользователя есть
+    доступный фриз, его стрик в эту ночь не сбрасывается, а уведомление
+    отличается от обычного "стрик сгорел".
     """
-    notifications = []
+    freeze_notifications = []
+    reset_notifications = []
     with session_scope() as db:
+        frozen = commitment_service.apply_streak_freezes(db)
+        for commitment in frozen:
+            user = user_service.get_user_by_id(db, commitment.user_id)
+            if not user:
+                continue
+            freeze_notifications.append((user.telegram_user_id, user.language_code, commitment.title, commitment.current_streak))
+
         affected = commitment_service.sweep_expired_pending(db)
         for commitment in affected:
             user = user_service.get_user_by_id(db, commitment.user_id)
             if not user:
                 continue
-            notifications.append((user.telegram_user_id, user.language_code, commitment.title))
+            reset_notifications.append((user.telegram_user_id, user.language_code, commitment.title))
 
-    for telegram_user_id, lang, title in notifications:
+    for telegram_user_id, lang, title, streak in freeze_notifications:
+        t = get_locale(lang)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id,
+                text=t.COMMIT_STREAK_FREEZE_USED_MSG.format(title=title, streak=streak),
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            logger.warning("Streak freeze notify error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
+
+    for telegram_user_id, lang, title in reset_notifications:
         t = get_locale(lang)
         try:
             await app.bot.send_message(
@@ -260,8 +285,10 @@ async def commitment_midnight_sweep(app: Application) -> None:
             logger.warning("Midnight sweep notify error %s: %s", telegram_user_id, e)
         await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
-    if notifications:
-        logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(notifications))
+    if freeze_notifications:
+        logger.info("Полуночный sweep: %d стриков защищено фризом.", len(freeze_notifications))
+    if reset_notifications:
+        logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(reset_notifications))
 
 
 async def recover_snoozed_reminders(app: Application) -> None:

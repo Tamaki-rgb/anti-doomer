@@ -694,6 +694,31 @@ async def bot_stats(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     )
 
 
+@admin_only
+async def analytics_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    Только для админов. Рост/удержание — метрики, которых нет в /stats
+    (тот показывает только текущие тоталы). См. stats_service.get_growth_and_retention
+    за определением "активности" и методологией retention D7.
+    """
+    with session_scope() as db:
+        a = stats_service.get_growth_and_retention(db)
+
+    retention_str = f"{a['retention_d7']}%" if a["retention_d7"] is not None else "н/д (пока нет пользователей старше 7 дней)"
+    await update.message.reply_text(
+        "📈 *Аналитика роста/удержания*\n\n"
+        f"🆕 *Новых пользователей:*\n  24ч: *{a['new_users_24h']}* · 7д: *{a['new_users_7d']}* · 30д: *{a['new_users_30d']}*\n\n"
+        f"🔥 *Активных пользователей* _(квест/чек-ин обязательства/дневной чек-ин)_:\n"
+        f"  24ч: *{a['active_users_24h']}* · 7д: *{a['active_users_7d']}* · 30д: *{a['active_users_30d']}*\n\n"
+        f"📊 *Retention D7:* *{retention_str}*\n"
+        f"  _(когорта 7+ дней от роду: {a['old_users_cohort_7d']} чел.)_\n\n"
+        f"🏰 *Живых гильдий за 7д:* *{a['active_guilds_7d']}* из *{a['total_guilds']}*\n\n"
+        f"❄️ *Стрик-фризов доступно суммарно:* *{a['freezes_available_total']}*\n"
+        f"❄️ *Уже израсходовали фриз:* *{a['users_freeze_used']}* чел.",
+        parse_mode="Markdown",
+    )
+
+
 def build_add_card_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[CommandHandler("add_card", add_card_cmd)],

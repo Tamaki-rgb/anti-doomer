@@ -26,3 +26,23 @@ def test_achievement_rules_scale_with_balance_constants():
     matched_codes = {r.item_code for r in rewards.matching_rules(ctx, rewards.ACHIEVEMENT_RULES)}
     for n in balance.ACHIEVEMENT_QUEST_COUNTS:
         assert f"quests_{n}" in matched_codes
+
+
+def test_referral_rules_scale_with_balance_constants():
+    from app.domain import balance
+    ctx = rewards.RewardContext(
+        quests_done=0, current_streak=0, hard_quests_completed=0, reputation=0, level=1,
+        confirmed_referrals=max(balance.REFERRAL_MILESTONES),
+    )
+    matched_codes = {r.item_code for r in rewards.matching_rules(ctx, rewards.REFERRAL_RULES)}
+    for n in balance.REFERRAL_MILESTONES:
+        assert rewards.REFERRAL_TITLE_CODES[n] in matched_codes
+
+
+def test_referral_rules_only_grant_reached_milestones():
+    ctx = rewards.RewardContext(
+        quests_done=0, current_streak=0, hard_quests_completed=0, reputation=0, level=1,
+        confirmed_referrals=1,
+    )
+    matched_codes = {r.item_code for r in rewards.matching_rules(ctx, rewards.REFERRAL_RULES)}
+    assert matched_codes == {rewards.REFERRAL_TITLE_CODES[1]}  # только первый порог, не 5/15/30

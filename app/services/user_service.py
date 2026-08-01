@@ -14,7 +14,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.db.models.guild import Guild
@@ -38,15 +38,40 @@ def get_user_by_id(db: Session, user_id: int) -> User | None:
 
 def create_user(
     db: Session, telegram_user_id: int, hero_name: str, motivation: str,
-    main_goal: str, language_code: str = "ru",
+    main_goal: str, language_code: str = "ru", referred_by_user_id: int | None = None,
 ) -> User:
     user = User(
         telegram_user_id=telegram_user_id, hero_name=hero_name,
         motivation=motivation, main_goal=main_goal, language_code=language_code,
+        referred_by_user_id=referred_by_user_id,
     )
     db.add(user)
     db.flush()  # нужен user.id сразу для последующего join_guild в том же scope
     return user
+
+
+# ── Рефералка ─────────────────────────────────────────────────
+
+def count_confirmed_referrals(db: Session, referrer_id: int) -> int:
+    """
+    "Подтверждённый" реферал = зарегистрировался по ссылке И выполнил хотя бы
+    1 квест (quests_done >= 1). Специально не отдельный счётчик — считается
+    на лету, чтобы не было риска рассинхронизации (см. обсуждение в чате).
+    """
+    return db.scalar(
+        select(func.count()).select_from(User).where(
+            User.referred_by_user_id == referrer_id, User.quests_done >= 1,
+        )
+    ) or 0
+
+
+def get_referral_list(db: Session, referrer_id: int) -> list[User]:
+    """Все приглашённые (включая ещё не подтвердивших — quests_done == 0) — для отображения в профиле."""
+    return list(
+        db.scalars(
+            select(User).where(User.referred_by_user_id == referrer_id).order_by(User.created_at.asc())
+        )
+    )
 
 
 def join_guild(db: Session, user: User, guild: Guild, role: str = GuildRole.MEMBER.value) -> Membership:
@@ -116,6 +141,19 @@ def add_reputation_and_xp(db: Session, user: User, points: int, xp: int) -> User
     return user
 
 
+def add_reputation_only(db: Session, user: User, points: int) -> User:
+    """
+    Чистая репутация без XP и без инкремента quests_done — для действий,
+    которые не являются выполнением квеста (например, подтверждающий голос
+    за чужой квест, см. app/bot/handlers/quest.py::handle_vote и
+    balance.VOTE_REPUTATION_REWARD). Использовать add_reputation_and_xp() тут
+    было бы багом: она инкрементирует user.quests_done, что исказило бы
+    статистику голосующего, который квест не выполнял, а только проголосовал.
+    """
+    user.reputation += points
+    return user
+
+
 def add_commitment_xp(db: Session, user: User, xp: int) -> User:
     """
     Начисление XP за выполненное ежедневное обязательство. Намеренно ОТДЕЛЬНАЯ
@@ -161,6 +199,30 @@ def get_guild_leaderboard(db: Session, guild_id: int) -> list[User]:
             .order_by(User.reputation.desc())
         )
     )
+
+
+def get_guild_rank(db: Session, user: User) -> tuple[int, int] | None:
+    """(место, всего участников) пользователя в его гильдии по репутации. None — если без гильдии."""
+    if not user.active_guild_id:
+        return None
+    leaders = get_guild_leaderboard(db, user.active_guild_id)
+    for i, member in enumerate(leaders, start=1):
+        if member.id == user.id:
+            return i, len(leaders)
+    return None
+
+
+def get_global_leaderboard(db: Session, order_by: str = "reputation", limit: int = 10) -> list[User]:
+    """
+    Топ игроков по всему боту (не только своей гильдии). order_by:
+    "reputation" или "xp" — это ДВА разных топа, а не один и тот же список в
+    двух видах: репутация теперь начисляется в основном за групповую/
+    социальную активность (групповые квесты, подтверждающие голоса — см.
+    balance.GROUP_QUEST_REPUTATION_MULTIPLIER/VOTE_REPUTATION_REWARD), а XP —
+    за личный объём выполненных дел, независимо от типа квеста.
+    """
+    column = User.xp if order_by == "xp" else User.reputation
+    return list(db.scalars(select(User).order_by(column.desc()).limit(limit)))
 
 
 def get_display_name(user: User) -> str:

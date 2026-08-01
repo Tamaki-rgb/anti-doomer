@@ -6,7 +6,7 @@ from telegram.ext import (
 )
 
 from app.bot.handlers.admin import (
-    add_card_cmd, add_title_cmd, admin_menu_callback, admin_panel,
+    add_card_cmd, add_title_cmd, admin_menu_callback, admin_panel, analytics_cmd,
     bot_stats, build_add_card_handler, build_admin_panel_handler,
     grant_card_cmd, grant_guild_premium_cmd, grant_premium, grant_title_cmd,
     list_cards_cmd, list_titles_cmd, my_id, revoke_premium, rewards_status, whois,
@@ -31,9 +31,11 @@ from app.bot.handlers.inventory import (
     set_note, set_title_callback,
 )
 from app.bot.handlers.profile import (
-    guild_history_callback, guild_switch_callback, open_profile_callback,
-    profile_pets_callback, profile_stats_callback, show_help, show_history,
-    show_leaderboard, show_members, show_profile, show_stats,
+    global_leaderboard_callback, guild_history_callback, guild_switch_callback,
+    leaderboard_back_callback, open_profile_callback, profile_pets_callback,
+    profile_referrals_callback,
+    profile_stats_callback, show_help, show_history, show_leaderboard,
+    show_leaderboard_menu, show_members, show_profile, show_stats,
 )
 from app.bot.handlers.quest import (
     build_quest_handler, build_quest_result_handler, handle_support_cheer,
@@ -115,11 +117,15 @@ def main() -> None:
     # Профиль — статистика/настройки/питомцы теперь инлайн-кнопками под самим профилем
     app.add_handler(CallbackQueryHandler(profile_stats_callback, pattern=r"^profile:stats$"))
     app.add_handler(CallbackQueryHandler(profile_pets_callback, pattern=r"^profile:pets$"))
+    app.add_handler(CallbackQueryHandler(profile_referrals_callback, pattern=r"^profile:referrals$"))
     # profile:settings — точка входа в build_settings_handler(), см. settings.py
 
     # Гильдия — история/смена гильдии инлайн-кнопками под лидербордом
     app.add_handler(CallbackQueryHandler(guild_history_callback, pattern=r"^guild:history$"))
     app.add_handler(CallbackQueryHandler(guild_switch_callback, pattern=r"^guild:switch$"))
+    app.add_handler(CallbackQueryHandler(show_leaderboard_menu, pattern=r"^menu:leaderboard$"))
+    app.add_handler(CallbackQueryHandler(leaderboard_back_callback, pattern=r"^menu:leaderboard_back$"))
+    app.add_handler(CallbackQueryHandler(global_leaderboard_callback, pattern=r"^global_lb:(xp|rep)$"))
 
     # Ежедневные обязательства
     app.add_handler(CallbackQueryHandler(commitment_open_callback, pattern=r"^commit_open:\d+$"))
@@ -150,7 +156,7 @@ def main() -> None:
         ("grant_guild_premium", grant_guild_premium_cmd),
         ("grant_title", grant_title_cmd), ("grant_card", grant_card_cmd),
         ("add_title", add_title_cmd), ("list_titles", list_titles_cmd), ("list_cards", list_cards_cmd),
-        ("bot_stats", bot_stats), ("rewards_status", rewards_status),
+        ("bot_stats", bot_stats), ("rewards_status", rewards_status), ("analytics", analytics_cmd),
         ("commitments", commitments_menu), ("history", show_history), ("leaderboard", show_leaderboard),
     ]:
         app.add_handler(CommandHandler(cmd, fn))

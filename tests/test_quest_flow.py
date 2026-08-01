@@ -53,6 +53,51 @@ def test_quest_rejection_increments_failed_and_resets_win_streak(db):
     assert author.current_streak == 0  # не менялся — отклонение не трогает стрик
 
 
+def test_first_quest_of_referred_user_grants_referrer_title(db):
+    rewards_service.seed_default_titles(db)
+    referrer, guild, voters = _make_guild_with_members(db)
+
+    invitee = user_service.create_user(
+        db, telegram_user_id=99, hero_name="Приглашённый", motivation="m", main_goal="g",
+        referred_by_user_id=referrer.id,
+    )
+    user_service.join_guild(db, invitee, guild)
+
+    quest = quest_service.create_quest(db, invitee.id, guild.id, "Первый квест", "easy", datetime.now() + timedelta(days=1))
+    quest_service.submit_for_review(db, quest, "text", "готово")
+    votes_needed = quest_service.get_votes_needed(db, guild.id, quest.difficulty)
+    for v in voters[:votes_needed]:
+        quest_service.add_vote(db, quest.id, v.id, True)
+
+    result = quest_service.complete_quest_and_reward(db, quest, invitee, guild)
+
+    assert invitee.quests_done == 1
+    assert len(result.referrer_new_titles) == 1
+    assert result.referrer_new_titles[0]["code"] == "referral_bard"
+    assert result.referrer_telegram_id == referrer.telegram_user_id
+
+
+def test_second_quest_of_referred_user_does_not_regrant_title(db):
+    """Титул выдаётся только на ПЕРВОМ квесте приглашённого — на втором quests_done уже 2, условие == 1 не совпадает повторно (а condition >= 1 уже удовлетворено раньше — идемпотентность через _safe_grant)."""
+    rewards_service.seed_default_titles(db)
+    referrer, guild, voters = _make_guild_with_members(db)
+    invitee = user_service.create_user(
+        db, telegram_user_id=99, hero_name="Приглашённый", motivation="m", main_goal="g",
+        referred_by_user_id=referrer.id,
+    )
+    user_service.join_guild(db, invitee, guild)
+    votes_needed = quest_service.get_votes_needed(db, guild.id, "easy")
+
+    for _ in range(2):
+        quest = quest_service.create_quest(db, invitee.id, guild.id, "Квест", "easy", datetime.now() + timedelta(days=1))
+        quest_service.submit_for_review(db, quest, "text", "готово")
+        for v in voters[:votes_needed]:
+            quest_service.add_vote(db, quest.id, v.id, True)
+        result = quest_service.complete_quest_and_reward(db, quest, invitee, guild)
+
+    assert result.referrer_new_titles == []  # на втором квесте уже нечего выдавать заново
+
+
 def test_deadline_failure_resets_guild_win_streak_but_not_user_streak(db):
     author, guild, _ = _make_guild_with_members(db, n_voters=0)
     author.current_streak = 5
