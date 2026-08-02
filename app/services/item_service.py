@@ -67,6 +67,28 @@ def grant_item(db: Session, user_id: int, item_type: str, item_code: str) -> Use
     return owned
 
 
+def revoke_item(db: Session, user_id: int, item_type: str, item_code: str) -> bool:
+    """
+    Отзывает предмет (например, карточку "premium" при истечении Premium —
+    см. user_service.revoke_personal_premium). Если предмет был активным
+    (is_active) — просто удаляется вместе с флагом, ничего не выбирается
+    взамен автоматически (пользователь выберет другую активную карточку сам,
+    см. /my_cards). Возвращает False, если предмета и так не было —
+    вызывающая сторона может звать это безусловно, идемпотентно.
+    """
+    item = db.scalar(
+        select(UserItem).where(
+            UserItem.user_id == user_id,
+            UserItem.item_type == str(item_type),
+            UserItem.item_code == item_code,
+        )
+    )
+    if not item:
+        return False
+    db.delete(item)
+    return True
+
+
 def get_user_items(db: Session, user_id: int, item_type: str) -> list[UserItem]:
     return list(
         db.scalars(

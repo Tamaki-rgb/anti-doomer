@@ -250,19 +250,13 @@ async def my_quests(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         quests = quest_service.get_active_quests(db, user.id)
 
         if not quests:
-            keyboard = InlineKeyboardMarkup([
-                [InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")],
-                [InlineKeyboardButton(t.LEADERBOARD_MENU_BTN, callback_data="menu:leaderboard")],
-            ])
+            keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")]])
             await update.message.reply_text(t.NO_ACTIVE_QUESTS, parse_mode="Markdown", reply_markup=keyboard)
             return
 
         now = datetime.utcnow()
         text = t.MY_QUESTS_HEADER
-        buttons = [
-            [InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")],
-            [InlineKeyboardButton(t.LEADERBOARD_MENU_BTN, callback_data="menu:leaderboard")],
-        ]
+        buttons = [[InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")]]
         for q in quests:
             icon = "📋" if q.status == QuestStatus.PENDING_REVIEW.value else "⚔️"
             delta = q.deadline - now

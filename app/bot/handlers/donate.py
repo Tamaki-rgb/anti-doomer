@@ -46,6 +46,14 @@ async def donate_menu(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
             t.DONATE_PERSONAL_ACTIVE_UNTIL.format(until=user_premium_until.strftime("%d.%m.%Y"))
             if user_premium_until else t.DONATE_PERSONAL_ACTIVE
         )
+        # НАЙДЕННЫЙ БАГ: раньше активный личный Premium предлагал ТОЛЬКО
+        # неактивную "уже активен" кнопку — продлить было нельзя вообще
+        # (в отличие от гильдийного Premium, у которого кнопка продления
+        # уже была). Теперь симметрично: продление доступно всегда.
+        buttons.append([InlineKeyboardButton(
+            t.DONATE_PERSONAL_EXTEND_BTN.format(days=PERSONAL_PREMIUM_DAYS, price=PERSONAL_PREMIUM_STARS),
+            callback_data="donate:personal_premium",
+        )])
         buttons.append([InlineKeyboardButton(label, callback_data="donate:already_personal")])
     else:
         buttons.append([InlineKeyboardButton(

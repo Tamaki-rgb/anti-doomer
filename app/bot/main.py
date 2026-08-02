@@ -141,6 +141,7 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_PROFILE")), show_profile))
     app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_SUPPORT")), donate_menu))
     app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_HELP")), show_help))
+    app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_LEADERBOARD")), show_leaderboard_menu))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_bot_added_to_group))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
 

@@ -139,36 +139,48 @@ async def send_weekly_report(app: Application) -> None:
 
 async def check_premium_expiry(app: Application) -> None:
     """
-    Раз в день: 1) напоминает о скором истечении Personal Premium
-    (в пределах balance.PREMIUM_EXPIRY_WARNING_DAYS), 2) автоматически
-    снимает Premium у тех, у кого срок уже истёк, и уведомляет об этом.
+    Раз в день: напоминания за 3/2/1 день до истечения (см.
+    balance.PREMIUM_REMINDER_DAYS) — и для Personal, и для Guild Premium
+    (раньше Guild Premium вообще не проверялся на истечение — найденный баг,
+    is_premium оставался True навсегда). Затем автосброс тем, у кого срок
+    уже истёк, с полной очисткой бонусов — см.
+    user_service.revoke_personal_premium/guild_service.revoke_guild_premium.
     """
-    expiring_notifications, expired_notifications = [], []
+    reminders: list[tuple[int, str]] = []
+    expired: list[tuple[int, str]] = []
 
     with session_scope() as db:
-        for user in user_service.get_expiring_premium_users(db):
-            t = get_locale(user.language_code)
-            until_str = user.premium_until.strftime("%d.%m.%Y")
-            expiring_notifications.append((user.telegram_user_id, t.PERSONAL_PREMIUM_EXPIRING_SOON.format(until=until_str)))
-            user_service.mark_premium_expiry_notified(db, user)
+        for days_before in balance.PREMIUM_REMINDER_DAYS:
+            for user in user_service.get_users_with_premium_expiring_in(db, days_before):
+                t = get_locale(user.language_code)
+                until_str = user.premium_until.strftime("%d.%m.%Y")
+                reminders.append((
+                    user.telegram_user_id,
+                    t.PERSONAL_PREMIUM_EXPIRING_IN_DAYS.format(days=days_before, until=until_str),
+                ))
+            for guild in guild_service.get_guilds_with_premium_expiring_in(db, days_before):
+                t = get_locale("ru")  # у гильдии нет своего языка — общегильдийные сообщения всегда на "ru", см. GROUP_DAILY_CHECKIN
+                until_str = guild.premium_until.strftime("%d.%m.%Y")
+                reminders.append((
+                    guild.telegram_chat_id,
+                    t.GUILD_PREMIUM_EXPIRING_IN_DAYS.format(days=days_before, guild_title=guild.title, until=until_str),
+                ))
 
         for user in user_service.get_expired_premium_users(db):
             t = get_locale(user.language_code)
-            expired_notifications.append((user.telegram_user_id, t.PERSONAL_PREMIUM_EXPIRED))
+            expired.append((user.telegram_user_id, t.PERSONAL_PREMIUM_EXPIRED))
             user_service.revoke_personal_premium(db, user)
 
-    for chat_id, text in expiring_notifications:
-        try:
-            await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
-        except Exception as e:
-            logger.warning("Premium expiry warning error %s: %s", chat_id, e)
-        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
+        for guild in guild_service.get_expired_guilds(db):
+            t = get_locale("ru")
+            expired.append((guild.telegram_chat_id, t.GUILD_PREMIUM_EXPIRED.format(guild_title=guild.title)))
+            guild_service.revoke_guild_premium(db, guild)
 
-    for chat_id, text in expired_notifications:
+    for chat_id, text in reminders + expired:
         try:
             await app.bot.send_message(chat_id=chat_id, text=text, parse_mode="Markdown")
         except Exception as e:
-            logger.warning("Premium expired notify error %s: %s", chat_id, e)
+            logger.warning("Premium expiry notify error %s: %s", chat_id, e)
         await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 

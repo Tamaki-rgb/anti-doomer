@@ -445,6 +445,11 @@ async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             )
             return
         user_service.grant_personal_premium(db, user, days)
+        # НАЙДЕННЫЙ БАГ: раньше карточка "premium" выдавалась только через
+        # реальную покупку (donate.py), а не через админскую выдачу — хотя
+        # сообщение ниже всегда обещало "Ты теперь Покровитель". Теперь оба
+        # пути идентичны (см. rewards_service.grant_premium_card).
+        granted_card = rewards_service.grant_premium_card(db, user.id)
         hero_name, tg_id, until_str = user.hero_name, user.telegram_user_id, user.premium_until.strftime("%d.%m.%Y")
 
     await update.message.reply_text(f"✅ *{hero_name}* получил Personal Premium до *{until_str}*!", parse_mode="Markdown")
@@ -457,6 +462,11 @@ async def grant_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
             ),
             parse_mode="Markdown",
         )
+        if granted_card:
+            await context.bot.send_photo(
+                chat_id=tg_id, photo=granted_card["file_id"],
+                caption=f"🎴 Получена карточка: *{granted_card['name']}*", parse_mode="Markdown",
+            )
     except Exception:
         pass
 

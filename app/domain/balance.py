@@ -186,6 +186,12 @@ GUILD_PREMIUM_DAYS = 30
 
 PREMIUM_EXPIRY_WARNING_DAYS = 3
 
+# Дни до истечения Premium (личный И гильдийный), когда шлём напоминание.
+# Дата-based дедупликация вместо флага "уже уведомлён" — джоба раз в сутки,
+# значит один день = одно окно = одно уведомление естественно, без риска
+# рассинхронизации флага (см. user_service.get_users_with_premium_expiring_in).
+PREMIUM_REMINDER_DAYS = (3, 2, 1)
+
 COFFEE_DONATION_OPTIONS_STARS = (15, 30, 50)
 
 

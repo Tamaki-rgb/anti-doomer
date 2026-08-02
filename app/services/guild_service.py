@@ -162,6 +162,59 @@ def extend_premium(db: Session, guild: Guild, days: int = balance.GUILD_PREMIUM_
     return guild
 
 
+def is_guild_premium_active(guild: Guild) -> bool:
+    """Зеркало user_service.is_personal_premium_active — та же логика "бессрочный, если premium_until is None"."""
+    if not guild.is_premium:
+        return False
+    if guild.premium_until is None:
+        return True
+    return guild.premium_until > datetime.now()
+
+
+def get_guilds_with_premium_expiring_in(db: Session, days_before: int) -> list[Guild]:
+    """Зеркало user_service.get_users_with_premium_expiring_in — см. там за обоснованием дата-based подхода."""
+    now = datetime.now()
+    target_date = (now + timedelta(days=days_before)).date()
+    start = datetime.combine(target_date, datetime.min.time())
+    end = start + timedelta(days=1)
+    return list(
+        db.scalars(
+            select(Guild).where(
+                Guild.is_premium.is_(True),
+                Guild.premium_until >= start,
+                Guild.premium_until < end,
+            )
+        )
+    )
+
+
+def get_expired_guilds(db: Session) -> list[Guild]:
+    now = datetime.now()
+    return list(
+        db.scalars(
+            select(Guild).where(
+                Guild.is_premium.is_(True),
+                Guild.premium_until.isnot(None),
+                Guild.premium_until <= now,
+            )
+        )
+    )
+
+
+def revoke_guild_premium(db: Session, guild: Guild) -> Guild:
+    """
+    НАЙДЕННЫЙ БАГ: раньше истечение Guild Premium вообще никак не
+    обрабатывалось — is_premium оставался True навсегда. Кастомные GIF-ы
+    (GuildMedia) НЕ удаляются здесь и нигде — они остаются в БД и снова
+    станут доступны сразу же, как только гильдия купит Premium заново (см.
+    app/bot/media.py::send_guild_gif, который теперь проверяет
+    is_guild_premium_active() на каждой отправке, а не при загрузке).
+    """
+    guild.is_premium = False
+    guild.premium_until = None
+    return guild
+
+
 def increment_win_streak(db: Session, guild: Guild) -> int:
     guild.win_streak += 1
     return guild.win_streak

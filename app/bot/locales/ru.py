@@ -50,6 +50,7 @@ WELCOME_PRIVATE = """\
 _(Придумай имя своего персонажа)_\
 """
 
+FREE_TEXT_INVALID = "🚫 Такое имя не подходит (пусто или содержит только служебные символы). Попробуй ещё раз."
 ASK_MOTIVATION = "📜 *Имя записано.*\n\nТеперь скажи — *почему* ты хочешь победить прокрастинацию?"
 ASK_GOAL = "🔥 *Слова приняты.*\n\nНазови свою *главную цель.*\n\n_(Конкретно: «выпустить 100 Shorts»)_"
 
@@ -424,11 +425,22 @@ PERSONAL_PREMIUM_ACTIVATED = """\
 👑 *Личный Премиум активирован!*
 
 Ты теперь *Покровитель гильдии* до *{until}*.
-Значок 👑 появится рядом с твоим именем.\
+Значок 👑 появится рядом с твоим именем.
+
+Настрой свой профиль:
+`/set_emoji` — свой значок вместо 👑
+`/set_note текст` — личная заметка в профиле\
 """
 
 PERSONAL_PREMIUM_EXPIRING_SOON = """\
 ⏳ *Твой личный Premium скоро закончится!*
+
+Действует до *{until}*.
+Продли его в меню «💎 Поддержать», чтобы не потерять кастомный emoji, заметку и значок.\
+"""
+
+PERSONAL_PREMIUM_EXPIRING_IN_DAYS = """\
+⏳ *Твой личный Premium закончится через {days} дн.!*
 
 Действует до *{until}*.
 Продли его в меню «💎 Поддержать», чтобы не потерять кастомный emoji, заметку и значок.\
@@ -439,6 +451,20 @@ PERSONAL_PREMIUM_EXPIRED = """\
 
 Кастомный emoji и заметка временно скрыты.
 Продли Premium в меню «💎 Поддержать», чтобы вернуть их.\
+"""
+
+GUILD_PREMIUM_EXPIRING_IN_DAYS = """\
+⏳ *Premium гильдии «{guild_title}» закончится через {days} дн.!*
+
+Действует до *{until}*.
+Продлите в меню «💎 Поддержать», чтобы не потерять доступ к своим GIF.\
+"""
+
+GUILD_PREMIUM_EXPIRED = """\
+🏰 *Premium гильдии «{guild_title}» истёк.*
+
+Доступ к своим кастомным GIF временно скрыт (используются общие). Продлите
+Premium в меню «💎 Поддержать» — все ваши GIF вернутся автоматически.\
 """
 
 GUILD_PREMIUM_ACTIVATED = """\
@@ -489,6 +515,7 @@ MENU_PROFILE       = "👤 Профиль"
 MENU_STATS         = "📈 Статистика"
 MENU_SUPPORT       = "💎 Поддержать"
 MENU_HELP          = "❓ Помощь"
+MENU_LEADERBOARD   = "🏆 Лидерборд"
 MENU_SWITCH_GUILD  = "⚔️ Сменить гильдию"
 MENU_SETTINGS      = "⚙️ Настройки"
 MENU_GUILD         = "🏰 Гильдия"
@@ -568,7 +595,7 @@ GM_TOP3_EMPTY = "  Пока нет данных"
 GM_STATS_TEXT = "📊 *Статистика гильдии «{guild_title}»*\n_(за последние 7 дней)_\n\n👥 Участников: *{member_count}*\n✅ Выполнено квестов: *{completed_week}*\n❌ Провалено квестов: *{failed_week}*\n🔥 Средний стрик: *{avg_streak} дней*\n\n😴 *Неактивны 3+ дней:*\n{inactive_names}"
 GM_ALL_ACTIVE = "Все активны 🎉"
 GM_UPLOAD_PREMIUM_REQUIRED = "🏰 *Кастомные GIF доступны только с Гильдейским Premium.*\n\nНажми «{support_btn}» чтобы узнать подробнее."
-GM_UPLOAD_USAGE = "Использование:\n`/upload_gif success` — GIF для успеха\n`/upload_gif fail` — GIF для провала\n`/upload_gif support` — GIF поддержки\n`/upload_gif celebration` — праздничные GIF"
+GM_UPLOAD_USAGE = "Использование:\n`/upload_gif success` — победные GIF\n`/upload_gif fail` — провальные GIF\n`/upload_gif support` — GIF поддержки"
 GM_UPLOAD_TYPE_SUCCESS = "🏆 победные"
 GM_UPLOAD_TYPE_FAIL = "💔 провальные"
 GM_UPLOAD_TYPE_SUPPORT = "💪 поддержки"
@@ -622,6 +649,7 @@ INV_NOTE_PROMPT = "📝 Напиши заметку после команды:\n
 DONATE_PERSONAL_ACTIVE_UNTIL = "👑 Личный Premium — активен до {until} ✅"
 DONATE_PERSONAL_ACTIVE = "👑 Личный Premium — активен ✅"
 DONATE_PERSONAL_BTN = "👑 Личный Premium — {price} ⭐ / {days} дней"
+DONATE_PERSONAL_EXTEND_BTN = "👑 Продлить личный Premium (+{days} дней) — {price} ⭐"
 DONATE_GUILD_EXTEND_BTN = "🏰 Продлить Premium гильдии (+{days} дней) — {price} ⭐"
 DONATE_GUILD_ACTIVE_UNTIL_BTN = "✅ Гильдейский Premium активен до {until}"
 DONATE_GUILD_BTN = "🏰 Гильдейский Premium — {price} ⭐ / {days} дней"

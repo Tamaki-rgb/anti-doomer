@@ -59,6 +59,12 @@ EXPECTED_CARD_CODES: dict[str, str] = {
     "veteran_shield": "Щит ветерана (10 квестов)",
     "legend_crown":   "Корона легенды (25 квестов)",
     "top_guild":      "Топ-3 гильдии",
+    "level_10_card":         "Уровень 10",
+    "level_20_card":         "Уровень 20",
+    "level_30_card":         "Уровень 30 (максимум)",
+    "reputation_1000_card":  "1000 репутации",
+    "reputation_3200_card":  "3200 репутации",
+    "reputation_7000_card":  "7000 репутации",
 }
 
 

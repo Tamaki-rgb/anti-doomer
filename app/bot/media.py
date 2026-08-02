@@ -17,7 +17,7 @@ from pathlib import Path
 from sqlalchemy.orm import Session
 from telegram import Bot
 
-from app.services import media_service
+from app.services import guild_service, media_service
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
 LOCAL_MEDIA_DIRS = {
@@ -39,11 +39,22 @@ async def send_guild_gif(
     bot: Bot, chat_id: int, media_type: str,
     db: Session | None = None, guild_id: int | None = None,
 ) -> None:
+    """
+    НАЙДЕННЫЙ БАГ: раньше кастомные GIF гильдии были доступны навсегда, как
+    только гильдия хоть раз их загрузила — загрузка проверяла Premium (см.
+    guild_manage.py), а вот ОТПРАВКА — нет. Из-за этого после истечения
+    Premium гильдия продолжала пользоваться своими гифками бесплатно.
+    Теперь статус Premium проверяется на каждой отправке. GuildMedia-записи
+    при этом НИГДЕ не удаляются — если Premium купят заново, старые гифки
+    станут доступны автоматически, без ручного восстановления.
+    """
     if db is not None and guild_id is not None:
-        file_id = media_service.get_random_guild_gif(db, guild_id, media_type)
-        if file_id:
-            await bot.send_animation(chat_id=chat_id, animation=file_id)
-            return
+        guild = guild_service.get_guild_by_id(db, guild_id)
+        if guild and guild_service.is_guild_premium_active(guild):
+            file_id = media_service.get_random_guild_gif(db, guild_id, media_type)
+            if file_id:
+                await bot.send_animation(chat_id=chat_id, animation=file_id)
+                return
 
     local_path = _random_local_gif(media_type)
     if local_path:

@@ -21,7 +21,8 @@ from app.db.models.guild import Guild
 from app.db.models.membership import Membership
 from app.db.models.user import User
 from app.domain import balance
-from app.domain.enums import GuildRole
+from app.domain.enums import GuildRole, ItemType
+from app.services import item_service
 
 
 def get_user_by_telegram_id(db: Session, telegram_user_id: int) -> User | None:
@@ -257,25 +258,48 @@ def grant_personal_premium(
 
 
 def revoke_personal_premium(db: Session, user: User) -> User:
+    """
+    НАЙДЕННЫЙ БАГ: раньше эта функция снимала только is_premium/premium_until —
+    карточка "premium" (выдаётся при покупке, см.
+    rewards_service.grant_premium_card) и custom_emoji/personal_note
+    (доступны только Premium, см. inventory.py::set_emoji/set_note) навсегда
+    оставались у пользователя даже после истечения подписки. Теперь отзыв
+    полный, идемпотентный (revoke_item безопасно вызывать, даже если карточки
+    и не было — например, если Premium выдавали через /grant_premium ДО
+    фикса, когда карточка не выдавалась вовсе).
+    """
     user.is_premium = False
     user.premium_until = None
-    user.premium_expiry_notified = False
+    user.custom_emoji = None
+    user.personal_note = None
+    item_service.revoke_item(db, user.id, ItemType.CARD, "premium")
+    db.flush()  # сессия с autoflush=False — иначе немедленный запрос по items в том же scope этого не увидит
     return user
 
 
-def get_expiring_premium_users(
-    db: Session, within_days: int = balance.PREMIUM_EXPIRY_WARNING_DAYS,
-) -> list[User]:
+def get_users_with_premium_expiring_in(db: Session, days_before: int) -> list[User]:
+    """
+    Пользователи, чей Personal Premium истекает РОВНО через `days_before`
+    дней (по календарной дате, без времени суток). Используется для
+    напоминаний за balance.PREMIUM_REMINDER_DAYS (3/2/1 день) — см.
+    scheduler/deadline_checker.py::check_premium_expiry.
+
+    Дата-based подход вместо флага "уже уведомлён" (premium_expiry_notified —
+    оставлено в схеме, но больше не используется для этой цели): джоба
+    запускается раз в сутки, поэтому один день = одно окно = одно
+    уведомление естественно, без риска рассинхронизации флага и без
+    необходимости в трёх отдельных булевых полях под каждый порог.
+    """
     now = datetime.now()
-    soon = now + timedelta(days=within_days)
+    target_date = (now + timedelta(days=days_before)).date()
+    start = datetime.combine(target_date, datetime.min.time())
+    end = start + timedelta(days=1)
     return list(
         db.scalars(
             select(User).where(
                 User.is_premium.is_(True),
-                User.premium_until.isnot(None),
-                User.premium_until > now,
-                User.premium_until <= soon,
-                User.premium_expiry_notified.is_(False),
+                User.premium_until >= start,
+                User.premium_until < end,
             )
         )
     )
@@ -329,5 +353,13 @@ def get_inactive_users(db: Session, days: int = balance.INACTIVE_MEMBER_WARNING_
 
 
 def mark_premium_expiry_notified(db: Session, user: User) -> User:
+    """
+    УСТАРЕЛО: раньше единственный флаг "уже напомнили" (см. историю в git),
+    теперь напоминания за 3/2/1 день считаются по датам без флага (см.
+    get_users_with_premium_expiring_in). Оставлено НЕ используемым — только
+    чтобы не ломать сторонний код, если он где-то ещё вызывает эту функцию;
+    колонка premium_expiry_notified в БД тоже осталась (миграция для удаления
+    неиспользуемой колонки не стоит риска ради косметики).
+    """
     user.premium_expiry_notified = True
     return user

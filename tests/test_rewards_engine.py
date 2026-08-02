@@ -20,6 +20,25 @@ def test_streak_7_grants_both_title_and_card():
     assert "streak_30_title" not in matched_codes  # порог ещё не достигнут
 
 
+def test_level_and_reputation_cards_are_separate_and_gated_correctly():
+    low = rewards.RewardContext(quests_done=0, current_streak=0, hard_quests_completed=0, reputation=500, level=9)
+    matched_low = {r.item_code for r in rewards.matching_rules(low, rewards.QUEST_COMPLETION_RULES)}
+    assert "level_10_card" not in matched_low
+    assert "reputation_1000_card" not in matched_low
+
+    level_only = rewards.RewardContext(quests_done=0, current_streak=0, hard_quests_completed=0, reputation=500, level=20)
+    matched_level = {r.item_code for r in rewards.matching_rules(level_only, rewards.QUEST_COMPLETION_RULES)}
+    assert {"level_10_card", "level_20_card"} <= matched_level
+    assert "level_30_card" not in matched_level
+    assert "reputation_1000_card" not in matched_level  # уровень не должен триггерить карточку репутации
+
+    reputation_only = rewards.RewardContext(quests_done=0, current_streak=0, hard_quests_completed=0, reputation=3200, level=1)
+    matched_rep = {r.item_code for r in rewards.matching_rules(reputation_only, rewards.QUEST_COMPLETION_RULES)}
+    assert {"reputation_1000_card", "reputation_3200_card"} <= matched_rep
+    assert "reputation_7000_card" not in matched_rep
+    assert "level_10_card" not in matched_rep  # репутация не должна триггерить карточку уровня
+
+
 def test_achievement_rules_scale_with_balance_constants():
     from app.domain import balance
     ctx = rewards.RewardContext(quests_done=max(balance.ACHIEVEMENT_QUEST_COUNTS), current_streak=0, hard_quests_completed=0, reputation=0, level=1)

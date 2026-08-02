@@ -74,6 +74,30 @@ QUEST_COMPLETION_RULES: list[RewardRule] = [
                lambda c: c.reputation >= 500, "500 очков репутации"),
     RewardRule("level_5_title", ItemType.TITLE, "level_max",
                lambda c: c.level >= 5, "Достигнут 5 уровень"),
+
+    # ── Карточки за уровни (отдельная группа, не смешана с репутацией) ──
+    # Только 3 порога, не на каждый уровень — иначе карточек станет больше,
+    # чем игрок успевает разглядывать (см. обсуждение в чате: "не слишком
+    # налегай"). Картинки под коды level_10_card/level_20_card/level_30_card
+    # нужно загрузить через /add_card — без этого правило просто ничего не
+    # выдаст (безопасно, не падает, см. rewards_service._safe_grant).
+    RewardRule("level_10_card", ItemType.CARD, "level_10_card",
+               lambda c: c.level >= 10, "Достигнут 10 уровень"),
+    RewardRule("level_20_card", ItemType.CARD, "level_20_card",
+               lambda c: c.level >= 20, "Достигнут 20 уровень"),
+    RewardRule("level_30_card", ItemType.CARD, "level_30_card",
+               lambda c: c.level >= 30, "Достигнут 30 уровень (максимум)"),
+
+    # ── Карточки за репутацию (отдельная группа от уровней) ──
+    # Пороги выровнены по новым тирам репутации (balance.REPUTATION_TITLE_TIERS).
+    # Коды: reputation_1000_card/reputation_3200_card/reputation_7000_card —
+    # тоже требуют /add_card с картинкой перед тем, как реально начнут выдаваться.
+    RewardRule("reputation_1000_card", ItemType.CARD, "reputation_1000_card",
+               lambda c: c.reputation >= 1000, "1000 очков репутации"),
+    RewardRule("reputation_3200_card", ItemType.CARD, "reputation_3200_card",
+               lambda c: c.reputation >= 3200, "3200 очков репутации"),
+    RewardRule("reputation_7000_card", ItemType.CARD, "reputation_7000_card",
+               lambda c: c.reputation >= 7000, "7000 очков репутации"),
 ]
 
 # Достижения (Achievement) — отдельная сущность от Item (это просто "бейджи"

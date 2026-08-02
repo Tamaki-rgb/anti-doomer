@@ -26,6 +26,23 @@ from app.services import guild_service, rewards_service, user_service
 
 CHOOSE_LANG, HERO_NAME, MOTIVATION, GOAL, CHOOSE_GUILD = range(5)
 
+# НАЙДЕННЫЙ БАГ (аудит по запросу пользователя): hero_name и main_goal
+# подставляются БЕЗ экранирования в Markdown-форматированные сообщения по
+# всему боту (лидерборд, объявления в гильдии, ответы админ-команд,
+# REGISTRATION_DONE и т.д. — везде вида "*{hero_name}*" / "_{main_goal}_").
+# Без очистки пользователь мог ввести имя/цель с символами *_`[] и сломать
+# отправку ЛЮБОГО такого сообщения (telegram.error.BadRequest: can't parse
+# entities) — не только у себя, а и у тех, кому это сообщение адресовано
+# (например, объявление в гильдии всем участникам). Чистим на входе один раз,
+# а не экранируем в каждом месте использования — иначе один забытый f-string
+# где-то в будущем воспроизведёт баг снова.
+MAX_FREE_TEXT_LENGTH = 40
+_MARKDOWN_BREAKING_CHARS = str.maketrans("", "", "*_`[]")
+
+
+def _sanitize_free_text(raw: str) -> str:
+    return raw.translate(_MARKDOWN_BREAKING_CHARS).strip()[:MAX_FREE_TEXT_LENGTH]
+
 
 async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if update.effective_chat.type != "private":
@@ -82,23 +99,35 @@ async def got_language(update: Update, context: ContextTypes.DEFAULT_TYPE) -> in
 
 
 async def got_hero_name(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["hero_name"] = update.message.text.strip()
     t = get_locale(context.user_data.get("language_code", "ru"))
+    cleaned = _sanitize_free_text(update.message.text)
+    if not cleaned:
+        await update.message.reply_text(t.FREE_TEXT_INVALID, parse_mode="Markdown")
+        return HERO_NAME
+    context.user_data["hero_name"] = cleaned
     await update.message.reply_text(t.ASK_MOTIVATION, parse_mode="Markdown")
     return MOTIVATION
 
 
 async def got_motivation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["motivation"] = update.message.text.strip()
     t = get_locale(context.user_data.get("language_code", "ru"))
+    cleaned = _sanitize_free_text(update.message.text)
+    if not cleaned:
+        await update.message.reply_text(t.FREE_TEXT_INVALID, parse_mode="Markdown")
+        return MOTIVATION
+    context.user_data["motivation"] = cleaned
     await update.message.reply_text(t.ASK_GOAL, parse_mode="Markdown")
     return GOAL
 
 
 async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    context.user_data["main_goal"] = update.message.text.strip()
     lang = context.user_data.get("language_code", "ru")
     t = get_locale(lang)
+    cleaned = _sanitize_free_text(update.message.text)
+    if not cleaned:
+        await update.message.reply_text(t.FREE_TEXT_INVALID, parse_mode="Markdown")
+        return GOAL
+    context.user_data["main_goal"] = cleaned
 
     try:
         with session_scope() as db:
