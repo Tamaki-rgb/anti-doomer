@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 from telegram.ext import Application
-from apscheduler.events import EVENT_JOB_ERROR
+from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.bot.keyboards.commitments import build_checkin_keyboard
@@ -232,7 +232,7 @@ async def send_commitment_checkins(app: Application) -> None:
 
     for telegram_user_id, lang, commitment_id, title in notifications:
         t = get_locale(lang)
-        keyboard = build_checkin_keyboard(commitment_id, t, with_snooze=True)
+        keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=True)
         try:
             await app.bot.send_message(
                 chat_id=telegram_user_id, text=t.COMMIT_CHECKIN_QUESTION.format(title=title),
@@ -329,7 +329,7 @@ async def recover_snoozed_reminders(app: Application) -> None:
 
     for telegram_user_id, lang, commitment_id, title in notifications:
         t = get_locale(lang)
-        keyboard = build_checkin_keyboard(commitment_id, t, with_snooze=False)
+        keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=False)
         try:
             await app.bot.send_message(
                 chat_id=telegram_user_id, text=t.COMMIT_SNOOZE_REMINDER_QUESTION.format(title=title),
@@ -353,9 +353,28 @@ def _log_job_error(event) -> None:
     logger.error("Джоба планировщика '%s' упала с ошибкой", event.job_id, exc_info=event.exception)
 
 
+def _log_job_missed(event) -> None:
+    """
+    НАЙДЕННЫЙ КОРНЕВОЙ БАГ: без job_defaults={"misfire_grace_time": ...}
+    APScheduler использует дефолт в 1 СЕКУНДУ — если event loop бота занят
+    хоть чуть дольше ровно в момент срабатывания джобы (что на реальном
+    сервере под нагрузкой случается регулярно), джоба тихо пропускается
+    целиком, без исключения, без записи в логах. Это била ПО ВСЕМ джобам —
+    включая напоминание "напомнить позже" и полуночный sweep обязательств,
+    не только по снузу, как казалось раньше. Теперь grace time щедрый (см.
+    start_scheduler), а этот слушатель на будущее — чтобы пропуск джобы был
+    виден в логах, а не оставался незамеченным.
+    """
+    logger.warning("Джоба планировщика '%s' ПРОПУЩЕНА (misfire) на %s", event.job_id, event.scheduled_run_time)
+
+
 def start_scheduler(app: Application) -> AsyncIOScheduler:
-    scheduler = AsyncIOScheduler(timezone=get_scheduler_timezone())
+    scheduler = AsyncIOScheduler(
+        timezone=get_scheduler_timezone(),
+        job_defaults={"misfire_grace_time": 3600},  # было 1 секунда по умолчанию — см. _log_job_missed выше
+    )
     scheduler.add_listener(_log_job_error, EVENT_JOB_ERROR)
+    scheduler.add_listener(_log_job_missed, EVENT_JOB_MISSED)
     scheduler.add_job(check_deadlines, "interval", minutes=1, args=[app], id="deadline_checker")
     scheduler.add_job(check_reminders, "interval", minutes=5, args=[app], id="reminder_checker")
     scheduler.add_job(send_daily_checkin, "cron", hour=9, minute=0, args=[app], id="daily_checkin")

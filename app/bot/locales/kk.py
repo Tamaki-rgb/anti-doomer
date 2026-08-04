@@ -408,6 +408,7 @@ COMMIT_CHECKIN_YES_BTN = "✅ Иә"
 COMMIT_CHECKIN_NO_BTN = "❌ Жоқ"
 COMMIT_CHECKIN_SNOOZE_BTN = "⏳ Кейінірек еске салу"
 COMMIT_SNOOZED_MSG = "⏳ Жарайды, бір сағаттан кейін еске саламын."
+COMMIT_CHECKIN_STALE_BTN = "⌛ Бұл түйме ескірген — мәзірден міндеттемелерді қайта аш."
 COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Уәде еткендей — еске саламын.\n\nМынаны істедің бе: *{title}*?"
 
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — орындалды!\n\n🔥 Серия: {streak} күн\n✨ +{xp} XP\n\n_{quote}_"

@@ -448,6 +448,7 @@ COMMIT_CHECKIN_YES_BTN = "✅ Yes"
 COMMIT_CHECKIN_NO_BTN = "❌ No"
 COMMIT_CHECKIN_SNOOZE_BTN = "⏳ Remind me later"
 COMMIT_SNOOZED_MSG = "⏳ Okay, I'll remind you in an hour."
+COMMIT_CHECKIN_STALE_BTN = "⌛ This button is outdated — open your commitments again from the menu."
 COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ As promised — here's your reminder.\n\nDid you do: *{title}*?"
 
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — done!\n\n🔥 Streak: {streak} days\n✨ +{xp} XP\n\n_{quote}_"

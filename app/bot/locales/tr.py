@@ -448,6 +448,7 @@ COMMIT_CHECKIN_YES_BTN = "✅ Evet"
 COMMIT_CHECKIN_NO_BTN = "❌ Hayır"
 COMMIT_CHECKIN_SNOOZE_BTN = "⏳ Sonra hatırlat"
 COMMIT_SNOOZED_MSG = "⏳ Tamam, bir saat sonra hatırlatırım."
+COMMIT_CHECKIN_STALE_BTN = "⌛ Bu buton artık eski — menüden yükümlülüklerini tekrar aç."
 COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Söz verdiğim gibi — hatırlatıyorum.\n\nYaptın mı: *{title}*?"
 
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — tamamlandı!\n\n🔥 Seri: {streak} gün\n✨ +{xp} XP\n\n_{quote}_"

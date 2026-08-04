@@ -108,6 +108,21 @@ def test_get_guilds_with_premium_expiring_in_matches_exact_day(db):
     assert guild_service.get_guilds_with_premium_expiring_in(db, 3) == []
 
 
+def test_guild_media_is_isolated_between_premium_guilds(db):
+    """Гифки Гильдии А никогда не должны попадать Гильдии Б, даже если обе Premium."""
+    from app.services import media_service
+
+    guild_a = guild_service.create_guild(db, telegram_chat_id=100, title="Guild A")
+    guild_b = guild_service.create_guild(db, telegram_chat_id=200, title="Guild B")
+    guild_service.extend_premium(db, guild_a, days=30)
+    guild_service.extend_premium(db, guild_b, days=30)
+    media_service.add_guild_media(db, guild_a.id, "success", "gif_from_a", uploaded_by=1)
+    media_service.add_guild_media(db, guild_b.id, "success", "gif_from_b", uploaded_by=2)
+
+    assert media_service.get_random_guild_gif(db, guild_a.id, "success") == "gif_from_a"
+    assert media_service.get_random_guild_gif(db, guild_b.id, "success") == "gif_from_b"
+
+
 @pytest.mark.asyncio
 async def test_admin_grant_premium_command_also_grants_the_card(db):
     """

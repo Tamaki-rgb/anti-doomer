@@ -132,7 +132,7 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(commitment_back_callback, pattern=r"^commit_back$"))
     app.add_handler(CallbackQueryHandler(commitment_delete_confirm_callback, pattern=r"^commit_del:\d+$"))
     app.add_handler(CallbackQueryHandler(commitment_delete_execute_callback, pattern=r"^commit_del_yes:\d+$"))
-    app.add_handler(CallbackQueryHandler(commitment_answer_callback, pattern=r"^commit_ans:\d+:(yes|no|snooze)$"))
+    app.add_handler(CallbackQueryHandler(commitment_answer_callback, pattern=r"^commit_ans:\d+:\d{4}-\d{2}-\d{2}:(yes|no|snooze)$"))
 
     # Главное меню (см. app/bot/keyboards/common.py — упрощённая раскладка)
     app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_MY_QUESTS")), my_quests))

@@ -757,6 +757,7 @@ COMMIT_CHECKIN_YES_BTN = "✅ Да"
 COMMIT_CHECKIN_NO_BTN = "❌ Нет"
 COMMIT_CHECKIN_SNOOZE_BTN = "⏳ Напомнить позже"
 COMMIT_SNOOZED_MSG = "⏳ Хорошо, напомню через час."
+COMMIT_CHECKIN_STALE_BTN = "⌛ Эта кнопка уже устарела — открой обязательства заново через меню."
 COMMIT_SNOOZE_REMINDER_QUESTION = "⏰ Как и обещал — напоминаю.\n\nТы занимался: *{title}*?"
 
 COMMIT_CHECKIN_YES_RESPONSE = "✅ *{title}* — выполнено!\n\n🔥 Стрик: {streak} дней\n✨ +{xp} XP\n\n_{quote}_"

@@ -200,11 +200,15 @@ async def commit_add_got_desc(update: Update, context: ContextTypes.DEFAULT_TYPE
 # ── Чек-ин ───────────────────────────────────────────────────
 
 async def commitment_answer_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    from datetime import date as date_cls
+
     from app.bot.locales import common as locale_common
 
     query = update.callback_query
-    _, commitment_id_str, answer = query.data.split(":")
-    commitment_id = int(commitment_id_str)
+    parts = query.data.split(":")
+    commitment_id = int(parts[1])
+    button_date = date_cls.fromisoformat(parts[2])
+    answer = parts[3]
 
     with session_scope() as db:
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
@@ -214,9 +218,17 @@ async def commitment_answer_callback(update: Update, context: ContextTypes.DEFAU
             await query.answer(t.ERROR_GENERIC, show_alert=True)
             return
 
-        log = commitment_service.get_today_log(db, commitment_id)
+        # Кнопка отвечает СТРОГО за ту дату, что в ней зашита — не за
+        # "сегодня вообще" (см. докстринг build_checkin_keyboard). Устаревшая
+        # (многодневной давности) кнопка теперь честно отклоняется, а не
+        # тихо отвечает за текущий pending-чек-ин.
+        if button_date != date_cls.today():
+            await query.answer(t.COMMIT_CHECKIN_STALE_BTN, show_alert=True)
+            return
+
+        log = commitment_service.get_today_log(db, commitment_id, today=button_date)
         if not log or log.status != CommitmentLogStatus.PENDING.value:
-            # Уже отвечено (или день сменился) — не даём отвечать повторно.
+            # Уже отвечено (или лог не найден) — не даём отвечать повторно.
             await query.answer()
             return
 
@@ -285,7 +297,7 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
     scheduler = context.application.bot_data.get("scheduler")
     if not scheduler:
         return
-    from datetime import datetime, timedelta
+    from datetime import date, datetime, timedelta
 
     async def _send_reminder(app):
         with session_scope() as db:
@@ -297,7 +309,7 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
             lang = user.language_code if user else "en"
 
         t = get_locale(lang)
-        keyboard = build_checkin_keyboard(commitment_id, t, with_snooze=False)
+        keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=False)
         try:
             await app.bot.send_message(
                 chat_id=telegram_user_id, text=t.COMMIT_SNOOZE_REMINDER_QUESTION.format(title=title),
