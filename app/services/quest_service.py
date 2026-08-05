@@ -94,6 +94,17 @@ def get_overdue_unnotified(db: Session) -> list[Quest]:
 
 
 def add_vote(db: Session, quest_id: int, voter_id: int, vote: bool) -> QuestVote | None:
+    """
+    Возвращает None (голос не принят), если: 1) уже голосовал, 2) квест не в
+    статусе PENDING_REVIEW. Второе — защита от задвоения награды: без неё
+    голос на уже COMPLETED/FAILED квесте мог бы повторно перевести yes_votes
+    >= votes_needed и вызвать complete_quest_and_reward второй раз (см.
+    quest.py::handle_vote, где есть та же проверка на уровне хендлера — тут
+    дублируем на уровне сервиса на случай других вызывающих путей в будущем).
+    """
+    quest = db.get(Quest, quest_id)
+    if not quest or quest.status != QuestStatus.PENDING_REVIEW.value:
+        return None
     existing = db.scalar(
         select(QuestVote).where(QuestVote.quest_id == quest_id, QuestVote.voter_id == voter_id)
     )

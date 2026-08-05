@@ -53,7 +53,26 @@ def get_scheduler_timezone() -> ZoneInfo:
         ) from e
 
 
+HEARTBEAT_PATH = "/tmp/bot_heartbeat"
+
+
+def _write_heartbeat() -> None:
+    """
+    Для Docker healthcheck (см. docker-compose.yml) — без этого Docker видит
+    только "процесс жив", а не "event loop реально обрабатывает джобы".
+    Зависший (но не упавший) бот раньше не перезапускался автоматически.
+    check_deadlines — самая частая джоба (раз в минуту), поэтому свежесть
+    этого файла — надёжный прокси для "планировщик реально тикает".
+    """
+    try:
+        with open(HEARTBEAT_PATH, "w") as f:
+            f.write(datetime.now().isoformat())
+    except OSError:
+        pass  # не критично — не должно ронять саму джобу
+
+
 async def check_deadlines(app: Application) -> None:
+    _write_heartbeat()
     with session_scope() as db:
         overdue = quest_service.get_overdue_unnotified(db)
         notifications = []
@@ -371,7 +390,11 @@ def _log_job_missed(event) -> None:
 def start_scheduler(app: Application) -> AsyncIOScheduler:
     scheduler = AsyncIOScheduler(
         timezone=get_scheduler_timezone(),
-        job_defaults={"misfire_grace_time": 3600},  # было 1 секунда по умолчанию — см. _log_job_missed выше
+        # 6 часов — с запасом на ночной даунтайм/обслуживание сервера. Не 1
+        # секунда (дефолт APScheduler, из-за которой джобы тихо терялись при
+        # малейшей занятости event loop — см. _log_job_missed) и не 1 час
+        # (первая правка — мало, если сервер уйдёт в простой на всю ночь).
+        job_defaults={"misfire_grace_time": 6 * 3600},
     )
     scheduler.add_listener(_log_job_error, EVENT_JOB_ERROR)
     scheduler.add_listener(_log_job_missed, EVENT_JOB_MISSED)

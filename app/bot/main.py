@@ -1,7 +1,8 @@
 import logging
 
+from telegram import Update
 from telegram.ext import (
-    Application, CallbackQueryHandler, CommandHandler,
+    Application, CallbackQueryHandler, CommandHandler, ContextTypes,
     MessageHandler, PreCheckoutQueryHandler, filters,
 )
 
@@ -45,11 +46,11 @@ from app.bot.handlers.registration import (
     build_registration_handler, switch_guild_callback,
 )
 from app.bot.handlers.settings import build_settings_handler
-from app.bot.locales import check_locale_completeness, menu_regex
+from app.bot.locales import check_locale_completeness, get_locale, menu_regex
 from app.bot.scheduler.deadline_checker import recover_snoozed_reminders, start_scheduler
-from app.config import BOT_TOKEN
+from app.config import ADMIN_USER_IDS, BOT_TOKEN
 from app.db.session import session_scope
-from app.services import rewards_service
+from app.services import rewards_service, user_service
 
 logging.basicConfig(format="%(asctime)s — %(name)s — %(levelname)s — %(message)s", level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -91,8 +92,44 @@ async def post_init(app: Application) -> None:
     logger.info("Anti-Doomer (пересобранная архитектура) запущен!")
 
 
+async def global_error_handler(update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """
+    НАЙДЕННЫЙ ПРОБЕЛ: без app.add_error_handler(...) необработанное
+    исключение в ЛЮБОМ хендлере просто теряло update целиком — пользователь
+    не получал вообще никакого ответа и не понимал, что произошло, а
+    админ узнавал об этом только из жалоб (или вообще не узнавал, если
+    ошибка была разовой). Теперь: 1) пользователь получает вежливое
+    "что-то пошло не так", 2) все админы получают traceback в личку сразу.
+    """
+    import traceback
+
+    tb = "".join(traceback.format_exception(None, context.error, context.error.__traceback__))
+    logger.error("Необработанное исключение при обработке update:\n%s", tb)
+
+    if isinstance(update, Update) and update.effective_message:
+        try:
+            lang = "en"
+            if update.effective_user:
+                with session_scope() as db:
+                    user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+                    if user:
+                        lang = user.language_code
+            t = get_locale(lang)
+            await update.effective_message.reply_text(t.ERROR_GENERIC)
+        except Exception:
+            logger.exception("Не удалось уведомить пользователя об ошибке")
+
+    short_tb = tb[-3500:]  # лимит длины сообщения Telegram
+    for admin_id in ADMIN_USER_IDS:
+        try:
+            await context.bot.send_message(chat_id=admin_id, text=f"⚠️ Ошибка в боте:\n<pre>{short_tb}</pre>", parse_mode="HTML")
+        except Exception:
+            logger.warning("Не удалось уведомить админа %s об ошибке", admin_id)
+
+
 def main() -> None:
     app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
+    app.add_error_handler(global_error_handler)
 
     app.add_handler(build_registration_handler())
     app.add_handler(build_settings_handler())

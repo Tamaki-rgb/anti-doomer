@@ -393,6 +393,16 @@ async def handle_vote(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
         if not voter or not quest:
             await query.answer(t.ERROR_GENERIC, show_alert=True)
             return
+        if quest.status != QuestStatus.PENDING_REVIEW.value:
+            # НАЙДЕННЫЙ БАГ: без этой проверки повторный/протухший клик по
+            # кнопке голосования на уже завершённом квесте (COMPLETED/FAILED)
+            # добавлял ЕЩЁ один голос — и если yes_votes всё ещё оставался
+            # >= votes_needed (а он не может уменьшиться), quest_service.
+            # complete_quest_and_reward вызывался ПОВТОРНО, задваивая XP/
+            # репутацию/карточки автору. Теперь голосование в принципе
+            # невозможно, если квест уже не ждёт голосов.
+            await query.answer(t.VOTE_ALREADY, show_alert=True)
+            return
         if voter.id == quest.user_id:
             await query.answer(t.VOTE_OWN_QUEST, show_alert=True)
             return

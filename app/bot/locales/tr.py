@@ -335,6 +335,7 @@ INV_EMOJI_SET = "✅ Özel emojin: *{emoji}*"
 INV_NOTE_PREMIUM_REQUIRED = "👑 Kişisel not yalnızca *Kişisel Premium* ile kullanılabilir."
 INV_NOTE_EMPTY_ERROR = "❌ Not boş olamaz.\nKomuttan sonra bir şey yaz, örneğin:\n`/set_note Sloganın burada`"
 INV_NOTE_SAVED = "✅ Kişisel not kaydedildi:\n_{note}_"
+INV_NOTE_TRUNCATED = "✂️ Notun 60 karakterden uzundu — sığacak şekilde kısalttım."
 INV_NOTE_PROMPT = "📝 Notunu komuttan sonra yaz:\n`/set_note Sloganın burada` (60 karaktere kadar)"
 
 # ── donate.py: остальные строки ───────────────────────────────

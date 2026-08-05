@@ -14,6 +14,7 @@ from __future__ import annotations
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+from app.bot.handlers.registration import _MARKDOWN_BREAKING_CHARS
 from app.bot.locales import get_locale
 from app.db.session import session_scope
 from app.domain import balance
@@ -71,7 +72,12 @@ async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
             emoji = user.custom_emoji or "👑"
             premium_line = f"\n{emoji} *{t.PROFILE_PATRON_LABEL}*"
 
-        note_line = f"\n💬 _{user.personal_note}_" if user.personal_note else ""
+        # Дополнительная защита при показе (не только при вводе — см.
+        # inventory.py::set_note): если заметка сохранена ДО этого фикса и
+        # уже содержит ломающие Markdown символы, профиль всё равно не должен
+        # падать при показе.
+        safe_note = user.personal_note.translate(_MARKDOWN_BREAKING_CHARS) if user.personal_note else None
+        note_line = f"\n💬 _{safe_note}_" if safe_note else ""
         display_name = user_service.get_display_name(user)
 
         if achievements:

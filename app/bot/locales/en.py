@@ -335,6 +335,7 @@ INV_EMOJI_SET = "✅ Your custom emoji: *{emoji}*"
 INV_NOTE_PREMIUM_REQUIRED = "👑 Personal note requires *Personal Premium*."
 INV_NOTE_EMPTY_ERROR = "❌ The note cannot be empty.\nWrite something after the command, e.g.:\n`/set_note Your motto here`"
 INV_NOTE_SAVED = "✅ Personal note saved:\n_{note}_"
+INV_NOTE_TRUNCATED = "✂️ Your note was longer than 60 characters — trimmed it to fit."
 INV_NOTE_PROMPT = "📝 Write your note after the command:\n`/set_note Your motto here` (up to 60 characters)"
 
 # ── donate.py: остальные строки ───────────────────────────────

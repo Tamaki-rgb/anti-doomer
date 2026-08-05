@@ -122,3 +122,30 @@ def test_card_not_in_catalog_is_not_granted_but_does_not_crash(db):
     result = quest_service.complete_quest_and_reward(db, quest, author, guild)
     assert result.new_cards == []
     assert item_service.get_user_items(db, author.id, ItemType.CARD) == []
+
+
+def test_vote_on_already_completed_quest_is_rejected_no_double_reward(db):
+    """
+    Найденный баг: без проверки статуса в add_vote, голос НОВОГО voter-а на
+    уже COMPLETED квесте всё ещё удовлетворял бы yes_votes >= votes_needed
+    и мог привести к повторному вызову complete_quest_and_reward в хендлере
+    (двойная выдача XP/репутации/карточек). Здесь проверяем сам сервисный
+    барьер: голосовать на уже решённый квест нельзя вообще.
+    """
+    author, guild, voters = _make_guild_with_members(db, n_voters=3)
+    quest = quest_service.create_quest(db, author.id, guild.id, "Квест", "easy", datetime.now() + timedelta(days=1))
+    quest_service.submit_for_review(db, quest, "text", "готово")
+    votes_needed = quest_service.get_votes_needed(db, guild.id, quest.difficulty)
+
+    for v in voters[:votes_needed]:
+        quest_service.add_vote(db, quest.id, v.id, True)
+    quest_service.complete_quest_and_reward(db, quest, author, guild)
+    xp_after_first_completion = author.xp
+
+    # Ещё один участник (не голосовавший раньше) пытается проголосовать на
+    # уже завершённый квест — например, протухшая кнопка или гоночный клик.
+    late_voter = voters[votes_needed]
+    result = quest_service.add_vote(db, quest.id, late_voter.id, True)
+
+    assert result is None
+    assert author.xp == xp_after_first_completion  # награда НЕ задвоилась

@@ -10,6 +10,7 @@ from __future__ import annotations
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
 from telegram.ext import ContextTypes
 
+from app.bot.handlers.registration import _MARKDOWN_BREAKING_CHARS
 from app.bot.locales import get_locale
 from app.db.session import session_scope
 from app.domain.enums import ItemType
@@ -169,10 +170,14 @@ async def set_note(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
             await update.message.reply_text(t.INV_NOTE_PROMPT, parse_mode="Markdown")
             return
 
-        note = " ".join(context.args).strip()[:60]
+        note = " ".join(context.args).strip().translate(_MARKDOWN_BREAKING_CHARS)
+        was_truncated = len(note) > 60
+        note = note[:60]
         if not note:
             await update.message.reply_text(t.INV_NOTE_EMPTY_ERROR, parse_mode="Markdown")
             return
         user_service.set_personal_note(db, user, note)
 
     await update.message.reply_text(t.INV_NOTE_SAVED.format(note=note), parse_mode="Markdown")
+    if was_truncated:
+        await update.message.reply_text(t.INV_NOTE_TRUNCATED)

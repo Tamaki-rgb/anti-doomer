@@ -19,6 +19,7 @@
 """
 from __future__ import annotations
 
+import logging
 from contextlib import contextmanager
 from typing import Iterator
 
@@ -27,6 +28,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from app.config import DATABASE_URL, SQL_ECHO
 
+logger = logging.getLogger(__name__)
 engine = create_engine(DATABASE_URL, pool_pre_ping=True, echo=SQL_ECHO)
 SessionLocal = sessionmaker(bind=engine, autoflush=False, autocommit=False, expire_on_commit=False)
 
@@ -54,6 +56,11 @@ def session_scope() -> Iterator[Session]:
         session.commit()
     except Exception:
         session.rollback()
+        # Исключение и так пробрасывается дальше (raise) и теперь ловится
+        # централизованным app.add_error_handler (см. main.py), но эта
+        # запись фиксирует именно момент отката транзакции — полезно для
+        # диагностики "упало ли ДО или ПОСЛЕ записи в БД".
+        logger.exception("Откат транзакции в session_scope() из-за исключения")
         raise
     finally:
         session.close()

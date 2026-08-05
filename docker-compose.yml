@@ -52,6 +52,17 @@ services:
       options:
         max-size: "10m"
         max-file: "3"
+    # НАЙДЕННЫЙ ПРОБЕЛ: без healthcheck Docker считал бот "здоровым", пока
+    # жив сам процесс, — зависший (но не упавший) event loop не перезапускал
+    # никто. Проверяем свежесть /tmp/bot_heartbeat, который check_deadlines
+    # обновляет каждую минуту (см. app/bot/scheduler/deadline_checker.py).
+    # -mmin -5: файл должен обновиться за последние 5 минут (щедрый запас).
+    healthcheck:
+      test: ["CMD-SHELL", "find /tmp/bot_heartbeat -mmin -5 | grep -q ."]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
     depends_on:
       db:
         condition: service_healthy
