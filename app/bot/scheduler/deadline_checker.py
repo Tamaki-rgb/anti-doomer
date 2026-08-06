@@ -344,6 +344,9 @@ async def recover_snoozed_reminders(app: Application) -> None:
             user = user_service.get_user_by_id(db, commitment.user_id)
             if not user:
                 continue
+            log = commitment_service.get_today_log(db, commitment.id, today=date.today())
+            if log:
+                commitment_service.mark_snooze_reminder_sent(db, log)
             notifications.append((user.telegram_user_id, user.language_code, commitment.id, commitment.title))
 
     for telegram_user_id, lang, commitment_id, title in notifications:

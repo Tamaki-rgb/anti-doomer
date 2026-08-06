@@ -307,6 +307,11 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
                 return
             title, user = commitment.title, user_service.get_user_by_id(db, commitment.user_id)
             lang = user.language_code if user else "en"
+            # Отмечаем ДО отправки (тот же паттерн, что и в других джобах
+            # этого проекта, например quest_service.mark_notified) — иначе
+            # рестарт бота ровно между этой строкой и успешной отправкой
+            # сообщения снова считал бы напоминание неотправленным.
+            commitment_service.mark_snooze_reminder_sent(db, log)
 
         t = get_locale(lang)
         keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=False)

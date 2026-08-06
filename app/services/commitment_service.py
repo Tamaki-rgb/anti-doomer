@@ -64,8 +64,9 @@ def get_all_active_commitments_for_checkin(db: Session) -> list[Commitment]:
 def get_snoozed_pending_today(db: Session, today: date | None = None) -> list[Commitment]:
     """
     Обязательства, у которых сегодняшний чек-ин уже отложен кнопкой "Напомнить
-    позже" (log.snoozed=True), но ответа так и не последовало (log.status
-    всё ещё PENDING).
+    позже" (log.snoozed=True), ответа так и не последовало (log.status
+    всё ещё PENDING), И повторное напоминание ЕЩЁ НЕ ОТПРАВЛЕНО
+    (snooze_reminder_sent=False).
 
     Существует для восстановления после рестарта бота (см.
     scheduler/deadline_checker.py::recover_snoozed_reminders): напоминание
@@ -77,6 +78,13 @@ def get_snoozed_pending_today(db: Session, today: date | None = None) -> list[Co
     нажатия "Напомнить позже", поэтому при восстановлении вопрос присылается
     сразу при старте бота, а не спустя оставшийся час — это осознанный
     компромисс (лучше раньше срока, чем никогда).
+
+    НАЙДЕННЫЙ БАГ: без фильтра по snooze_reminder_sent эта функция находила
+    один и тот же лог заново при КАЖДОМ рестарте бота (пока он оставался
+    PENDING) — несколько рестартов подряд давали несколько дублирующихся
+    сообщений одному пользователю. Вызывающая сторона обязана вызвать
+    mark_snooze_reminder_sent() сразу после того, как нашла лог через эту
+    функцию (см. deadline_checker.py::recover_snoozed_reminders).
     """
     today = today or date.today()
     stmt = (
@@ -86,10 +94,24 @@ def get_snoozed_pending_today(db: Session, today: date | None = None) -> list[Co
             CommitmentLog.log_date == today,
             CommitmentLog.status == CommitmentLogStatus.PENDING.value,
             CommitmentLog.snoozed.is_(True),
+            CommitmentLog.snooze_reminder_sent.is_(False),
             Commitment.is_active.is_(True),
         )
     )
     return list(db.scalars(stmt))
+
+
+def mark_snooze_reminder_sent(db: Session, log: CommitmentLog) -> CommitmentLog:
+    """
+    Отмечает, что повторное напоминание после "Напомнить позже" уже
+    отправлено — вызывать сразу после успешной (или даже попытанной, см.
+    существующий паттерн mark_notified в quest_service) отправки сообщения,
+    и из обычного одноразового apscheduler-джоба (commitments.py), и из
+    recovery-функции при рестарте (deadline_checker.py) — оба пути должны
+    использовать эту функцию, иначе баг с дублями вернётся с другой стороны.
+    """
+    log.snooze_reminder_sent = True
+    return log
 
 
 # ── Чек-ин за день ────────────────────────────────────────────

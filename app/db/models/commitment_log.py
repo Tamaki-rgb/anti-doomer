@@ -31,6 +31,13 @@ class CommitmentLog(Base):
     log_date: Mapped[date_] = mapped_column(Date, nullable=False)
     status: Mapped[str] = mapped_column(String(10), default=CommitmentLogStatus.PENDING.value, nullable=False)
     snoozed: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # НАЙДЕННЫЙ БАГ: без этого флага recover_snoozed_reminders (см.
+    # deadline_checker.py) слала повторное напоминание НА КАЖДОМ старте бота,
+    # если лог всё ещё был "отложен и не отвечен" — несколько рестартов
+    # подряд давали несколько дублирующихся сообщений одному пользователю.
+    # Теперь напоминание после снуза шлётся ровно один раз, независимо от
+    # того, сколько раз бот успел перезапуститься за этот час.
+    snooze_reminder_sent: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now())
     answered_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
 

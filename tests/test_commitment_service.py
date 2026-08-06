@@ -198,3 +198,28 @@ def test_get_snoozed_pending_today_ignores_deleted_commitments(db):
     commitment_service.delete_commitment(db, commitment)
 
     assert commitment_service.get_snoozed_pending_today(db) == []
+
+
+def test_snooze_reminder_not_resent_after_being_marked_sent(db):
+    """
+    Найденный баг: recover_snoozed_reminders находила один и тот же
+    отложенный лог заново при КАЖДОМ рестарте бота — несколько рестартов
+    подряд (например, во время накатки патчей) давали несколько
+    дублирующихся сообщений одному пользователю. Симулируем "два рестарта".
+    """
+    user = _make_user(db)
+    commitment = commitment_service.create_commitment(db, user.id, "Спорт")
+    log = commitment_service.create_pending_log(db, commitment.id)
+    commitment_service.mark_snoozed(db, log)
+    db.flush()
+
+    # "Рестарт №1" — recovery находит лог и (как и реальный код) сразу отмечает отправленным.
+    first_pass = commitment_service.get_snoozed_pending_today(db)
+    assert commitment in first_pass
+    commitment_service.mark_snooze_reminder_sent(db, log)
+    db.flush()
+
+    # "Рестарт №2" (бот перезапустился ещё раз до ответа пользователя) —
+    # напоминание уже отправлено, повторно находить/слать его нельзя.
+    second_pass = commitment_service.get_snoozed_pending_today(db)
+    assert second_pass == []
