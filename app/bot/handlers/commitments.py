@@ -299,6 +299,8 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
         return
     from datetime import date, datetime, timedelta
 
+    from app.bot.scheduler.deadline_checker import get_scheduler_timezone
+
     async def _send_reminder(app):
         with session_scope() as db:
             log = commitment_service.get_today_log(db, commitment_id)
@@ -323,7 +325,8 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
         except Exception:
             pass
 
-    run_at = datetime.now() + timedelta(hours=balance.COMMITMENT_SNOOZE_HOURS)
+    tz = get_scheduler_timezone()
+    run_at = datetime.now(tz) + timedelta(hours=balance.COMMITMENT_SNOOZE_HOURS)
     scheduler.add_job(_send_reminder, "date", run_date=run_at, args=[context.application], id=f"commit_snooze_{commitment_id}_{run_at.timestamp()}")
 
 

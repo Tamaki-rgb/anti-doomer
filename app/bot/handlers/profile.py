@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update
+from telegram.error import BadRequest
 from telegram.ext import ContextTypes
 
 from app.bot.handlers.registration import _MARKDOWN_BREAKING_CHARS
@@ -24,6 +25,17 @@ from app.services import achievement_service, guild_service, item_service, user_
 
 def _target_message(update: Update):
     return update.message or (update.callback_query.message if update.callback_query else None)
+
+
+async def _safe_edit_message(query, text: str, parse_mode: str | None = None, reply_markup=None) -> bool:
+    try:
+        await query.edit_message_text(text, parse_mode=parse_mode, reply_markup=reply_markup)
+        return True
+    except BadRequest as exc:
+        msg = str(exc)
+        if "Message is not modified" in msg:
+            return False
+        raise
 
 
 async def show_profile(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -296,7 +308,7 @@ async def leaderboard_back_callback(update: Update, context: ContextTypes.DEFAUL
         if not user:
             return
         text, kb = await _leaderboard_menu_text_and_kb(db, user)
-    await query.edit_message_text(text, parse_mode="Markdown", reply_markup=kb)
+    await _safe_edit_message(query, text, parse_mode="Markdown", reply_markup=kb)
 
 
 async def global_leaderboard_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -335,7 +347,7 @@ async def global_leaderboard_callback(update: Update, context: ContextTypes.DEFA
          InlineKeyboardButton(t.LEADERBOARD_REP_BTN, callback_data="global_lb:rep")],
         [InlineKeyboardButton(t.LEADERBOARD_BACK_BTN, callback_data="menu:leaderboard_back")],
     ])
-    await query.edit_message_text(text, parse_mode="Markdown", reply_markup=kb)
+    await _safe_edit_message(query, text, parse_mode="Markdown", reply_markup=kb)
 
 
 async def guild_history_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

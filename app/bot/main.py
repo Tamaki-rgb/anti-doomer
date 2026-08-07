@@ -1,6 +1,7 @@
 import logging
 
 from telegram import Update
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import (
     Application, CallbackQueryHandler, CommandHandler, ContextTypes,
     MessageHandler, PreCheckoutQueryHandler, filters,
@@ -94,16 +95,20 @@ async def post_init(app: Application) -> None:
 
 async def global_error_handler(update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
-    НАЙДЕННЫЙ ПРОБЕЛ: без app.add_error_handler(...) необработанное
-    исключение в ЛЮБОМ хендлере просто теряло update целиком — пользователь
-    не получал вообще никакого ответа и не понимал, что произошло, а
-    админ узнавал об этом только из жалоб (или вообще не узнавал, если
-    ошибка была разовой). Теперь: 1) пользователь получает вежливое
-    "что-то пошло не так", 2) все админы получают traceback в личку сразу.
+    Обрабатывает исключения в хендлерах. Ожидаемые Telegram-ошибки типа
+    "message is not modified" и временные сетевые сбои игнорируются как
+    шум, а реальные ошибки по-прежнему доходят до админа и пользователя.
     """
     import traceback
 
-    tb = "".join(traceback.format_exception(None, context.error, context.error.__traceback__))
+    err = context.error
+    if isinstance(err, BadRequest) and "Message is not modified" in str(err):
+        return
+    if isinstance(err, NetworkError):
+        logger.warning("Telegram network error during polling: %s", err)
+        return
+
+    tb = "".join(traceback.format_exception(None, err, err.__traceback__))
     logger.error("Необработанное исключение при обработке update:\n%s", tb)
 
     if isinstance(update, Update) and update.effective_message:

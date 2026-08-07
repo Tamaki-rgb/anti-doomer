@@ -1,5 +1,8 @@
 from datetime import date, timedelta
+from types import SimpleNamespace
 
+from app.bot.handlers import commitments as commitments_handlers
+from app.bot.scheduler.deadline_checker import get_scheduler_timezone
 from app.domain import balance
 from app.domain.enums import CommitmentLogStatus
 from app.services import commitment_service, user_service
@@ -223,3 +226,26 @@ def test_snooze_reminder_not_resent_after_being_marked_sent(db):
     # напоминание уже отправлено, повторно находить/слать его нельзя.
     second_pass = commitment_service.get_snoozed_pending_today(db)
     assert second_pass == []
+
+
+def test_snooze_reminder_schedules_in_scheduler_timezone():
+    """Откладывание должно идти в таймзоне планировщика, а не в локальном времени процесса."""
+    tz = get_scheduler_timezone()
+
+    class FakeScheduler:
+        def __init__(self):
+            self.calls = []
+
+        def add_job(self, func, trigger, run_date=None, args=None, id=None):
+            self.calls.append({"func": func, "trigger": trigger, "run_date": run_date, "args": args, "id": id})
+
+    scheduler = FakeScheduler()
+    context = SimpleNamespace(application=SimpleNamespace(bot_data={"scheduler": scheduler}))
+
+    commitments_handlers._schedule_snooze_reminder(context, 42, 1)
+
+    assert scheduler.calls
+    run_date = scheduler.calls[0]["run_date"]
+    assert run_date.tzinfo is not None
+    assert run_date.tzinfo == tz
+    assert run_date > __import__("datetime").datetime.now(tz)
