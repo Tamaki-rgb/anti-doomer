@@ -257,6 +257,12 @@ def grant_personal_premium(
     return user
 
 
+def grant_streak_freeze(db: Session, user: User, count: int = 1) -> User:
+    """Выдаёт count стрик-фризов (см. /give_freeze в admin.py). Авто-использование — commitment_service.apply_streak_freezes."""
+    user.streak_freeze_available += count
+    return user
+
+
 def revoke_personal_premium(db: Session, user: User) -> User:
     """
     НАЙДЕННЫЙ БАГ: раньше эта функция снимала только is_premium/premium_until —

@@ -299,8 +299,6 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
         return
     from datetime import date, datetime, timedelta
 
-    from app.bot.scheduler.deadline_checker import get_scheduler_timezone
-
     async def _send_reminder(app):
         with session_scope() as db:
             log = commitment_service.get_today_log(db, commitment_id)
@@ -325,9 +323,23 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
         except Exception:
             pass
 
-    tz = get_scheduler_timezone()
-    run_at = datetime.now(tz) + timedelta(hours=balance.COMMITMENT_SNOOZE_HOURS)
+    run_at = datetime.now() + timedelta(hours=balance.COMMITMENT_SNOOZE_HOURS)
     scheduler.add_job(_send_reminder, "date", run_date=run_at, args=[context.application], id=f"commit_snooze_{commitment_id}_{run_at.timestamp()}")
+
+
+async def _cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    НАЙДЕННЫЙ БАГ: раньше здесь стояла синхронная `lambda u, c:
+    ConversationHandler.END` — python-telegram-bot всегда делает `await
+    self.callback(...)` для любого хендлера (включая fallback), а
+    `await <int>` кидает `TypeError: object int can't be used in 'await'
+    expression`. Падало у любого пользователя, набравшего /cancel во время
+    добавления обязательства. Тот же баг был в admin.py и guild_manage.py.
+    """
+    if update.message:
+        t = get_locale("ru")
+        await update.message.reply_text(t.ACTION_CANCELLED)
+    return ConversationHandler.END
 
 
 def build_commit_add_handler() -> ConversationHandler:
@@ -340,6 +352,6 @@ def build_commit_add_handler() -> ConversationHandler:
             ADD_TITLE: [MessageHandler(filters.TEXT & ~filters.COMMAND, commit_add_got_title)],
             ADD_DESC: [MessageHandler(filters.TEXT, commit_add_got_desc)],
         },
-        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
+        fallbacks=[CommandHandler("cancel", _cancel_conversation)],
         per_message=False,
     )

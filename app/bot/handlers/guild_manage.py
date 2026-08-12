@@ -343,6 +343,21 @@ async def delete_gif(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None
         await update.message.reply_text(t.GM_DELETE_NOT_FOUND, parse_mode="Markdown")
 
 
+async def _cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    НАЙДЕННЫЙ БАГ: та же синхронная `lambda u, c: ConversationHandler.END`,
+    что и в admin.py/commitments.py — падала с `TypeError: object int can't
+    be used in 'await' expression` у любого, кто набрал /cancel во время
+    /upload_gif.
+    """
+    if update.message:
+        with session_scope() as db:
+            user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
+            t = get_locale(user.language_code if user else "en")
+        await update.message.reply_text(t.ACTION_CANCELLED)
+    return ConversationHandler.END
+
+
 def build_upload_gif_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[CommandHandler("upload_gif", upload_gif_start)],
@@ -352,6 +367,6 @@ def build_upload_gif_handler() -> ConversationHandler:
                 CallbackQueryHandler(upload_gif_confirm, pattern=r"^gif_confirm:"),
             ],
         },
-        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
+        fallbacks=[CommandHandler("cancel", _cancel_conversation)],
         per_message=False,
     )

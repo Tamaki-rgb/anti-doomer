@@ -484,6 +484,37 @@ async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 
 @admin_only
+async def give_freeze_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Использование: /give_freeze ID [количество] (или ответом на сообщение). По умолчанию — 1 фриз."""
+    count = 1
+    if context.args and len(context.args) > 1 and context.args[1].isdigit():
+        count = int(context.args[1])
+
+    with session_scope() as db:
+        user = await _resolve_user(update, context, db)
+        if not user:
+            await update.message.reply_text(
+                "❌ Пользователь не найден.\nИспользуй: `/give_freeze ID [количество]` или ответь на сообщение.",
+                parse_mode="Markdown",
+            )
+            return
+        user_service.grant_streak_freeze(db, user, count)
+        hero_name, tg_id, total = user.hero_name, user.telegram_user_id, user.streak_freeze_available
+
+    await update.message.reply_text(
+        f"❄️ *{hero_name}* получил {count} стрик-фриз(а). Всего доступно: *{total}*.", parse_mode="Markdown",
+    )
+    try:
+        await context.bot.send_message(
+            chat_id=tg_id,
+            text=f"❄️ Тебе выдан стрик-фриз! Всего доступно: *{total}*.\n\nОн сработает автоматически, если стрик обязательства окажется на грани срыва.",
+            parse_mode="Markdown",
+        )
+    except Exception:
+        pass
+
+
+@admin_only
 async def grant_guild_premium_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     if not context.args:
         await update.message.reply_text("Использование: `/grant_guild_premium CHAT_ID дней`", parse_mode="Markdown")
@@ -729,11 +760,27 @@ async def analytics_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
     )
 
 
+async def _cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    """
+    НАЙДЕННЫЙ БАГ: раньше здесь стояла `lambda u, c: ConversationHandler.END`
+    — синхронная функция. python-telegram-bot ВСЕГДА делает `await
+    self.callback(update, context)` для любого хендлера, включая fallback —
+    а `await <int>` (то, что возвращает синхронный lambda) кидает
+    `TypeError: object int can't be used in 'await' expression`. Падало у
+    любого админа, кто набрал /cancel во время /add_card или /admin. Один и
+    тот же баг стоял ещё в commitments.py и guild_manage.py — исправлены
+    там же, тем же способом.
+    """
+    if update.message:
+        await update.message.reply_text("❌ Действие отменено.")
+    return ConversationHandler.END
+
+
 def build_add_card_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[CommandHandler("add_card", add_card_cmd)],
         states={AWAIT_CARD_IMG: [MessageHandler(filters.PHOTO, got_card_image)]},
-        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
+        fallbacks=[CommandHandler("cancel", _cancel_conversation)],
         per_message=False,
     )
 
@@ -754,6 +801,6 @@ def build_admin_panel_handler() -> ConversationHandler:
             AWAIT_REPAIR_CHAT_ID: [MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text)],
             AWAIT_BROADCAST_TEXT: [MessageHandler(filters.TEXT & ~filters.COMMAND, admin_handle_text)],
         },
-        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
+        fallbacks=[CommandHandler("cancel", _cancel_conversation)],
         per_message=False,
     )

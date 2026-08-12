@@ -24,6 +24,15 @@ def test_add_reputation_and_xp_still_increments_quests_done_as_before(db):
     assert user.quests_done == 1
 
 
+def test_grant_streak_freeze_adds_to_existing_balance(db):
+    user = user_service.create_user(db, telegram_user_id=1, hero_name="H", motivation="m", main_goal="g")
+    assert user.streak_freeze_available == 1  # дефолт
+
+    user_service.grant_streak_freeze(db, user, count=2)
+
+    assert user.streak_freeze_available == 3
+
+
 def test_get_global_leaderboard_orders_by_requested_metric(db):
     a = user_service.create_user(db, telegram_user_id=1, hero_name="A", motivation="m", main_goal="g")
     b = user_service.create_user(db, telegram_user_id=2, hero_name="B", motivation="m", main_goal="g")
