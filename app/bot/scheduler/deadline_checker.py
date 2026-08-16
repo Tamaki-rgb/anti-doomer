@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -21,7 +21,7 @@ from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.bot.keyboards.commitments import build_checkin_keyboard
 from app.bot.locales import get_locale
-from app.config import TIMEZONE
+from app.config import TIMEZONE, today_local
 from app.db.session import session_scope
 from app.domain import balance
 from app.services import commitment_service, guild_service, quest_service, user_service
@@ -251,7 +251,7 @@ async def send_commitment_checkins(app: Application) -> None:
 
     for telegram_user_id, lang, commitment_id, title in notifications:
         t = get_locale(lang)
-        keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=True)
+        keyboard = build_checkin_keyboard(commitment_id, today_local(), t, with_snooze=True)
         try:
             await app.bot.send_message(
                 chat_id=telegram_user_id, text=t.COMMIT_CHECKIN_QUESTION.format(title=title),
@@ -344,14 +344,14 @@ async def recover_snoozed_reminders(app: Application) -> None:
             user = user_service.get_user_by_id(db, commitment.user_id)
             if not user:
                 continue
-            log = commitment_service.get_today_log(db, commitment.id, today=date.today())
+            log = commitment_service.get_today_log(db, commitment.id, today=today_local())
             if log:
                 commitment_service.mark_snooze_reminder_sent(db, log)
             notifications.append((user.telegram_user_id, user.language_code, commitment.id, commitment.title))
 
     for telegram_user_id, lang, commitment_id, title in notifications:
         t = get_locale(lang)
-        keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=False)
+        keyboard = build_checkin_keyboard(commitment_id, today_local(), t, with_snooze=False)
         try:
             await app.bot.send_message(
                 chat_id=telegram_user_id, text=t.COMMIT_SNOOZE_REMINDER_QUESTION.format(title=title),

@@ -14,6 +14,7 @@ from datetime import date, datetime, timedelta
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.config import today_local
 from app.db.models.commitment import Commitment
 from app.db.models.commitment_log import CommitmentLog
 from app.db.models.user import User
@@ -86,7 +87,7 @@ def get_snoozed_pending_today(db: Session, today: date | None = None) -> list[Co
     mark_snooze_reminder_sent() сразу после того, как нашла лог через эту
     функцию (см. deadline_checker.py::recover_snoozed_reminders).
     """
-    today = today or date.today()
+    today = today or today_local()
     stmt = (
         select(Commitment)
         .join(CommitmentLog, CommitmentLog.commitment_id == Commitment.id)
@@ -117,7 +118,7 @@ def mark_snooze_reminder_sent(db: Session, log: CommitmentLog) -> CommitmentLog:
 # ── Чек-ин за день ────────────────────────────────────────────
 
 def get_today_log(db: Session, commitment_id: int, today: date | None = None) -> CommitmentLog | None:
-    today = today or date.today()
+    today = today or today_local()
     return db.scalar(
         select(CommitmentLog).where(CommitmentLog.commitment_id == commitment_id, CommitmentLog.log_date == today)
     )
@@ -125,7 +126,7 @@ def get_today_log(db: Session, commitment_id: int, today: date | None = None) ->
 
 def create_pending_log(db: Session, commitment_id: int, today: date | None = None) -> CommitmentLog | None:
     """Создаёт PENDING-лог на сегодня. Возвращает None, если лог на сегодня уже есть (защита от повторного срабатывания джобы)."""
-    today = today or date.today()
+    today = today or today_local()
     if get_today_log(db, commitment_id, today):
         return None
     log = CommitmentLog(commitment_id=commitment_id, log_date=today, status=CommitmentLogStatus.PENDING.value)
@@ -179,7 +180,7 @@ def apply_streak_freezes(db: Session, today: date | None = None) -> list[Commitm
     Возвращает список Commitment, чей стрик был защищён (для уведомления —
     см. deadline_checker.py).
     """
-    today = today or date.today()
+    today = today or today_local()
     stale_logs = list(
         db.scalars(
             select(CommitmentLog)
@@ -218,7 +219,7 @@ def sweep_expired_pending(db: Session, today: date | None = None) -> list[Commit
     сервис остаётся без знания о Telegram/боте, как и весь app/services.
     Возвращает список задетых Commitment (для логирования/тестов/уведомлений).
     """
-    today = today or date.today()
+    today = today or today_local()
     stale_logs = list(
         db.scalars(
             select(CommitmentLog).where(
@@ -240,7 +241,7 @@ def sweep_expired_pending(db: Session, today: date | None = None) -> list[Commit
 # ── Статистика ───────────────────────────────────────────────
 
 def get_stats(db: Session, commitment: Commitment) -> dict:
-    days_since_created = max((date.today() - commitment.created_at.date()).days, 1)
+    days_since_created = max((today_local() - commitment.created_at.date()).days, 1)
     percentage = round(commitment.times_completed / days_since_created * 100)
     return {
         "current_streak": commitment.current_streak,

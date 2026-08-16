@@ -18,6 +18,7 @@ from telegram.ext import (
 from app.bot.keyboards.commitments import build_checkin_keyboard
 from app.bot.locales import get_locale
 from app.bot.media import send_guild_gif
+from app.config import today_local
 from app.db.session import session_scope
 from app.domain import balance
 from app.domain.enums import CommitmentLogStatus, GuildEventType
@@ -222,7 +223,12 @@ async def commitment_answer_callback(update: Update, context: ContextTypes.DEFAU
         # "сегодня вообще" (см. докстринг build_checkin_keyboard). Устаревшая
         # (многодневной давности) кнопка теперь честно отклоняется, а не
         # тихо отвечает за текущий pending-чек-ин.
-        if button_date != date_cls.today():
+        #
+        # today_local(), а не голый date_cls.today(): последний берёт дату
+        # по таймзоне ОС контейнера (UTC), а не по TIMEZONE=Asia/Almaty —
+        # в окне 00:00–05:00 по Алматы это давало ложное "кнопка устарела"
+        # для ещё валидной сегодняшней кнопки (найденный баг).
+        if button_date != today_local():
             await query.answer(t.COMMIT_CHECKIN_STALE_BTN, show_alert=True)
             return
 
@@ -297,7 +303,9 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
     scheduler = context.application.bot_data.get("scheduler")
     if not scheduler:
         return
-    from datetime import date, datetime, timedelta
+    from datetime import datetime, timedelta
+
+    from app.bot.scheduler.deadline_checker import get_scheduler_timezone
 
     async def _send_reminder(app):
         with session_scope() as db:
@@ -314,7 +322,7 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
             commitment_service.mark_snooze_reminder_sent(db, log)
 
         t = get_locale(lang)
-        keyboard = build_checkin_keyboard(commitment_id, date.today(), t, with_snooze=False)
+        keyboard = build_checkin_keyboard(commitment_id, today_local(), t, with_snooze=False)
         try:
             await app.bot.send_message(
                 chat_id=telegram_user_id, text=t.COMMIT_SNOOZE_REMINDER_QUESTION.format(title=title),
@@ -323,23 +331,9 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
         except Exception:
             pass
 
-    run_at = datetime.now() + timedelta(hours=balance.COMMITMENT_SNOOZE_HOURS)
+    tz = get_scheduler_timezone()
+    run_at = datetime.now(tz) + timedelta(hours=balance.COMMITMENT_SNOOZE_HOURS)
     scheduler.add_job(_send_reminder, "date", run_date=run_at, args=[context.application], id=f"commit_snooze_{commitment_id}_{run_at.timestamp()}")
-
-
-async def _cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """
-    НАЙДЕННЫЙ БАГ: раньше здесь стояла синхронная `lambda u, c:
-    ConversationHandler.END` — python-telegram-bot всегда делает `await
-    self.callback(...)` для любого хендлера (включая fallback), а
-    `await <int>` кидает `TypeError: object int can't be used in 'await'
-    expression`. Падало у любого пользователя, набравшего /cancel во время
-    добавления обязательства. Тот же баг был в admin.py и guild_manage.py.
-    """
-    if update.message:
-        t = get_locale("ru")
-        await update.message.reply_text(t.ACTION_CANCELLED)
-    return ConversationHandler.END
 
 
 def build_commit_add_handler() -> ConversationHandler:
@@ -352,6 +346,6 @@ def build_commit_add_handler() -> ConversationHandler:
             ADD_TITLE: [MessageHandler(filters.TEXT & ~filters.COMMAND, commit_add_got_title)],
             ADD_DESC: [MessageHandler(filters.TEXT, commit_add_got_desc)],
         },
-        fallbacks=[CommandHandler("cancel", _cancel_conversation)],
+        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
         per_message=False,
     )

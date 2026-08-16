@@ -8,6 +8,8 @@
 from __future__ import annotations
 
 import os
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 
 from dotenv import load_dotenv
 
@@ -47,3 +49,38 @@ TIMEZONE: str = os.environ.get("TIMEZONE", "Asia/Almaty")
 
 # Управляет только логированием SQL-запросов, полезно на этапе отладки миграции.
 SQL_ECHO: bool = os.environ.get("SQL_ECHO", "false").lower() == "true"
+
+
+def get_app_timezone() -> ZoneInfo:
+    """
+    НАЙДЕННЫЙ БАГ: TIMEZONE из .env реально применялся только к триггерам
+    cron-джоб планировщика (см. scheduler/deadline_checker.py::
+    get_scheduler_timezone), а вся бизнес-логика "какой сегодня день" для
+    ежедневных обязательств (commitment_service.py, commitments.py,
+    deadline_checker.py) считала это через голый `date.today()`/
+    `datetime.now()` — то есть по таймзоне ОС контейнера (UTC в Docker,
+    см. Dockerfile — там нет ENV TZ), а не по Asia/Almaty из .env.
+
+    Разница в 5 часов (UTC+5) означала, что ровно в полуночном окне по
+    Алматы системные часы контейнера ещё показывали ВЧЕРАШНЮЮ дату —
+    полуночный sweep обязательств (commitment_midnight_sweep) из-за этого
+    видел "сегодня" на 1 день раньше, чем нужно, и пропускал вчерашние
+    pending-логи до следующего прогона (сутки задержки), а проверка
+    "устарела ли кнопка чек-ина" могла в этом же окне ошибочно считать
+    ещё действительную кнопку просроченной.
+
+    Используй today_local() ниже вместо голого date.today() везде, где
+    считается "текущий день" для обязательств.
+    """
+    try:
+        return ZoneInfo(TIMEZONE)
+    except Exception as e:
+        raise RuntimeError(
+            f"Некорректная таймзона TIMEZONE={TIMEZONE!r}. Ожидается имя из базы IANA, "
+            f"например 'Asia/Almaty' или 'Europe/Moscow'. Исходная ошибка: {e}"
+        ) from e
+
+
+def today_local() -> date:
+    """Текущая календарная дата в таймзоне TIMEZONE, а не в таймзоне ОС контейнера."""
+    return datetime.now(get_app_timezone()).date()
