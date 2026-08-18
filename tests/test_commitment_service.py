@@ -2,7 +2,7 @@ from datetime import date, timedelta
 from types import SimpleNamespace
 
 from app.bot.handlers import commitments as commitments_handlers
-from app.bot.scheduler.deadline_checker import get_scheduler_timezone
+from app.bot.scheduler.deadline_checker import _release_advisory_lock, _try_advisory_lock, get_scheduler_timezone
 from app.domain import balance
 from app.domain.enums import CommitmentLogStatus
 from app.services import commitment_service, user_service
@@ -10,6 +10,11 @@ from app.services import commitment_service, user_service
 
 def _make_user(db):
     return user_service.create_user(db, telegram_user_id=1, hero_name="Герой", motivation="m", main_goal="g")
+
+
+def test_advisory_lock_guard_is_noop_on_sqlite(db):
+    assert _try_advisory_lock(db, "commitment_midnight_sweep") is True
+    assert _release_advisory_lock(db, "commitment_midnight_sweep") is None
 
 
 def test_create_commitment_respects_limit(db):
