@@ -25,8 +25,16 @@ async def show_join_guild_intro(update: Update, context: ContextTypes.DEFAULT_TY
             if user:
                 t = get_locale(user.language_code)
 
+    # НАЙДЕННЫЙ БАГ: кнопка вела на callback "join_guild_intro", который
+    # вызывал эту же функцию заново — то есть просто повторял ту же
+    # инструкцию по кругу и никак не помогал добавить бота в группу.
+    # Telegram поддерживает диплинк ?startgroup=true — он открывает
+    # нативный выбор группы пользователя одним тапом, без ручного поиска
+    # бота. context.bot.username — закешированное значение из get_me(),
+    # без сетевого запроса.
+    bot_username = context.bot.username
     keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton(t.JOIN_GUILD_BUTTON, callback_data="join_guild_intro")],
+        [InlineKeyboardButton(t.JOIN_GUILD_ADD_BOT_BUTTON, url=f"https://t.me/{bot_username}?startgroup=true")],
     ])
     if target_message:
         await target_message.reply_text(t.JOIN_GUILD_INSTRUCTIONS, parse_mode="Markdown", reply_markup=keyboard)

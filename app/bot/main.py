@@ -1,16 +1,18 @@
 import logging
 
 from telegram import Update
+from telegram.error import BadRequest, NetworkError
 from telegram.ext import (
     Application, CallbackQueryHandler, CommandHandler, ContextTypes,
     MessageHandler, PreCheckoutQueryHandler, filters,
 )
+from telegram.request import HTTPXRequest
 
 from app.bot.handlers.admin import (
     add_card_cmd, add_title_cmd, admin_menu_callback, admin_panel, analytics_cmd,
     bot_stats, build_add_card_handler, build_admin_panel_handler,
     grant_card_cmd, grant_guild_premium_cmd, grant_premium, grant_title_cmd,
-    give_freeze_cmd, list_cards_cmd, list_titles_cmd, my_id, revoke_premium, rewards_status, whois,
+    list_cards_cmd, list_titles_cmd, my_id, revoke_premium, rewards_status, whois,
 )
 from app.bot.handlers.commitments import (
     build_commit_add_handler, commitment_answer_callback, commitment_back_callback,
@@ -94,16 +96,20 @@ async def post_init(app: Application) -> None:
 
 async def global_error_handler(update, context: ContextTypes.DEFAULT_TYPE) -> None:
     """
-    НАЙДЕННЫЙ ПРОБЕЛ: без app.add_error_handler(...) необработанное
-    исключение в ЛЮБОМ хендлере просто теряло update целиком — пользователь
-    не получал вообще никакого ответа и не понимал, что произошло, а
-    админ узнавал об этом только из жалоб (или вообще не узнавал, если
-    ошибка была разовой). Теперь: 1) пользователь получает вежливое
-    "что-то пошло не так", 2) все админы получают traceback в личку сразу.
+    Обрабатывает исключения в хендлерах. Ожидаемые Telegram-ошибки типа
+    "message is not modified" и временные сетевые сбои игнорируются как
+    шум, а реальные ошибки по-прежнему доходят до админа и пользователя.
     """
     import traceback
 
-    tb = "".join(traceback.format_exception(None, context.error, context.error.__traceback__))
+    err = context.error
+    if isinstance(err, BadRequest) and "Message is not modified" in str(err):
+        return
+    if isinstance(err, NetworkError):
+        logger.warning("Telegram network error during polling: %s", err)
+        return
+
+    tb = "".join(traceback.format_exception(None, err, err.__traceback__))
     logger.error("Необработанное исключение при обработке update:\n%s", tb)
 
     if isinstance(update, Update) and update.effective_message:
@@ -128,7 +134,34 @@ async def global_error_handler(update, context: ContextTypes.DEFAULT_TYPE) -> No
 
 
 def main() -> None:
-    app = Application.builder().token(BOT_TOKEN).post_init(post_init).build()
+    # НАЙДЕННЫЙ БАГ (сетевые обрывы, httpx.ReadError во время get_updates):
+    # PTB по умолчанию использует довольно короткие таймауты и общий пул
+    # соединений на 1 сокет — на нестабильной сети/VPS это провоцирует
+    # обрывы чаще, чем нужно, а long-polling запрос (get_updates) конкурирует
+    # за тот же пул с обычными запросами (send_message и т.д.). Библиотека и
+    # так ретраит NetworkError сама (см. global_error_handler ниже), но явные
+    # таймауты и отдельный пул для get_updates снижают саму частоту обрывов.
+    request = HTTPXRequest(
+        connection_pool_size=8,
+        connect_timeout=15.0,
+        read_timeout=30.0,
+        write_timeout=15.0,
+        pool_timeout=5.0,
+    )
+    get_updates_request = HTTPXRequest(
+        connection_pool_size=1,
+        connect_timeout=15.0,
+        read_timeout=40.0,
+        pool_timeout=5.0,
+    )
+    app = (
+        Application.builder()
+        .token(BOT_TOKEN)
+        .request(request)
+        .get_updates_request(get_updates_request)
+        .post_init(post_init)
+        .build()
+    )
     app.add_error_handler(global_error_handler)
 
     app.add_handler(build_registration_handler())
@@ -191,7 +224,6 @@ def main() -> None:
         ("set_emoji", set_emoji), ("set_note", set_note),
         ("myid", my_id), ("join", join_guild_command), ("register_guild", register_guild_command),
         ("whois", whois), ("grant_premium", grant_premium), ("revoke_premium", revoke_premium),
-        ("give_freeze", give_freeze_cmd),
         ("grant_guild_premium", grant_guild_premium_cmd),
         ("grant_title", grant_title_cmd), ("grant_card", grant_card_cmd),
         ("add_title", add_title_cmd), ("list_titles", list_titles_cmd), ("list_cards", list_cards_cmd),
