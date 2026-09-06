@@ -39,7 +39,7 @@ FREE_TEXT_INVALID = "🚫 That input isn't valid (empty or only special characte
 ASK_MOTIVATION = "📜 *Name recorded.*\n\nWhy do you want to defeat procrastination?"
 ASK_GOAL = "🔥 *Words accepted.*\n\nName your *main goal.*\n\n_(Be specific: «release 100 Shorts»)_"
 REGISTRATION_DONE = "✅ *Initiation complete!*\n\nWelcome, *{hero_name}*!\n\n🎯 Your goal: _{main_goal}_\n\nNow choose your guild."
-NO_GUILDS_AVAILABLE = "😔 *No guilds available yet.*\n\nAsk someone to add the bot to a Telegram group."
+NO_GUILDS_AVAILABLE = "🏰 *You could be the first in your guild!*\n\nA guild means your habits aren't just between you and the bot — your friends see them too, and a streak is easier to keep when someone's actually watching.\n\nAdd the bot to your group — the guild appears automatically as soon as someone sends /join there.\n\nNot ready yet? No problem, start solo — you can connect a guild anytime from the menu."
 GUILD_JOINED = "⚔️ *You joined guild «{guild_title}»!*\n\nYour journey begins. Create your first quest!"
 ALREADY_IN_GUILD = "⚔️ You are already in this guild."
 

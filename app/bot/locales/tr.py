@@ -39,7 +39,7 @@ FREE_TEXT_INVALID = "🚫 Bu geçerli değil (boş ya da yalnızca özel karakte
 ASK_MOTIVATION = "📜 *Ad kaydedildi.*\n\nNeden ertelemeyi yenmek istiyorsun?"
 ASK_GOAL = "🔥 *Sözler kabul edildi.*\n\n*Ana hedefini* söyle.\n\n_(Somut ol: «100 Shorts yayınla»)_"
 REGISTRATION_DONE = "✅ *Tören tamamlandı!*\n\nHoş geldin, *{hero_name}*!\n\n🎯 Hedefin: _{main_goal}_\n\nŞimdi loncanı seç."
-NO_GUILDS_AVAILABLE = "😔 *Henüz lonca yok.*\n\nBirinden botu bir Telegram grubuna eklemesini iste."
+NO_GUILDS_AVAILABLE = "🏰 *Loncanda ilk sen olabilirsin!*\n\nLonca demek, alışkanlıkların sadece sen ve bot arasında kalmaz — arkadaşların da görür, ve seni gerçekten takip eden biri varken bir seriyi sürdürmek çok daha kolay olur.\n\nBotu grubuna ekle — biri orada /join yazar yazmaz lonca kendiliğinden oluşur.\n\nŞimdi hazır değil misin? Sorun değil, tek başına başla — loncayı istediğin zaman menüden bağlayabilirsin."
 GUILD_JOINED = "⚔️ *«{guild_title}» loncasına katıldın!*\n\nYolculuğun başladı. İlk görevi oluştur!"
 ALREADY_IN_GUILD = "⚔️ Zaten bu loncadasın."
 

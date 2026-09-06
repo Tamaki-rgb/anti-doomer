@@ -155,7 +155,18 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
             t.REGISTRATION_DONE.format(hero_name=hero_name_out, main_goal=main_goal_out),
             parse_mode="Markdown",
         )
-        await update.message.reply_text(t.NO_GUILDS_AVAILABLE, parse_mode="Markdown")
+        # Та же диплинк-кнопка, что и в show_join_guild_intro (guild.py) —
+        # раньше здесь был просто текст "попроси кого-нибудь добавить бота",
+        # без единой кнопки, то есть буквально нечего было нажать.
+        add_bot_keyboard = InlineKeyboardMarkup([
+            [InlineKeyboardButton(
+                t.JOIN_GUILD_ADD_BOT_BUTTON,
+                url=f"https://t.me/{context.bot.username}?startgroup=true",
+            )],
+        ])
+        await update.message.reply_text(
+            t.NO_GUILDS_AVAILABLE, parse_mode="Markdown", reply_markup=add_bot_keyboard,
+        )
         return ConversationHandler.END
 
     keyboard = InlineKeyboardMarkup([
