@@ -47,6 +47,9 @@ ADMIN_USER_ID: int = ADMIN_USER_IDS[0]
 # в оригинале это уже было пофикшено патчем, сохраняем поведение).
 TIMEZONE: str = os.environ.get("TIMEZONE", "Asia/Almaty")
 
+# Ссылка-приглашение в официальную гильдию. Можно переопределить в .env.
+OFFICIAL_GUILD_LINK: str = os.environ.get("OFFICIAL_GUILD_LINK") or "https://t.me/+eDS0-5kj3i1jOGIy"
+
 # Управляет только логированием SQL-запросов, полезно на этапе отладки миграции.
 SQL_ECHO: bool = os.environ.get("SQL_ECHO", "false").lower() == "true"
 

@@ -25,6 +25,7 @@ from app.bot.keyboards.quest import (
     build_vote_keyboard, format_deadline_label, localized_cancel_kb,
 )
 from app.bot.locales import get_locale
+from app.bot.texts import tx
 from app.bot.media import send_guild_gif
 from app.db.session import session_scope
 from app.domain import balance
@@ -78,11 +79,6 @@ async def new_quest_start(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
         if not user:
             msg = query.message if query else update.message
             await msg.reply_text(get_locale("en").NOT_REGISTERED, parse_mode="Markdown")
-            return ConversationHandler.END
-        if not user.active_guild_id:
-            t = get_locale(user.language_code)
-            msg = query.message if query else update.message
-            await msg.reply_text(t.NOT_IN_GUILD, parse_mode="Markdown")
             return ConversationHandler.END
         lang = user.language_code
 
@@ -205,27 +201,32 @@ async def _save_quest(user_id: int, deadline: datetime, context, query=None, mes
 
     with session_scope() as db:
         user = user_service.get_user_by_telegram_id(db, user_id)
-        guild = guild_service.get_guild_by_id(db, user.active_guild_id)
+        guild = guild_service.get_guild_by_id(db, user.active_guild_id) if user.active_guild_id else None
         diff = context.user_data["difficulty"]
         deadline_str = format_deadline_label(deadline, t=t)
 
         quest = quest_service.create_quest(
-            db=db, user_id=user.id, guild_id=guild.id, title=context.user_data["quest_title"],
+            db=db, user_id=user.id, guild_id=guild.id if guild else None, title=context.user_data["quest_title"],
             difficulty=diff, deadline=deadline, description=context.user_data.get("quest_desc"),
         )
-        guild_service.log_event(db, guild.id, "new_quest", user_id=user.id, quest_id=quest.id)
+        if guild:
+            guild_service.log_event(db, guild.id, "new_quest", user_id=user.id, quest_id=quest.id)
 
-        guild_chat_id, display_name = guild.telegram_chat_id, user_service.get_display_name(user)
+        guild_chat_id, display_name = guild.telegram_chat_id if guild else None, user_service.get_display_name(user)
         quest_title, reward_points, xp_reward = quest.title, quest.reward_points, quest.xp_reward
 
-    await context.bot.send_message(
-        chat_id=guild_chat_id,
-        text=t.GROUP_NEW_QUEST.format(
-            hero_name=display_name, quest_title=quest_title, difficulty=t.DIFFICULTY_LABELS[diff],
-            points=reward_points, xp=xp_reward, deadline=deadline_str,
-        ),
-        parse_mode="Markdown",
-    )
+    if guild_chat_id:
+        try:
+            await context.bot.send_message(
+                chat_id=guild_chat_id,
+                text=t.GROUP_NEW_QUEST.format(
+                    hero_name=display_name, quest_title=quest_title, difficulty=t.DIFFICULTY_LABELS[diff],
+                    points=reward_points, xp=xp_reward, deadline=deadline_str,
+                ),
+                parse_mode="Markdown",
+            )
+        except Exception:
+            logger.warning("Не удалось объявить квест в гильдии %s", guild_chat_id)
     text_out = t.QUEST_CREATED.format(
         quest_title=quest_title, difficulty=t.DIFFICULTY_LABELS[diff],
         points=reward_points, xp=xp_reward, deadline=deadline_str,
@@ -287,7 +288,13 @@ async def quest_result_callback(update: Update, context: ContextTypes.DEFAULT_TY
 
     with session_scope() as db:
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
-        t = get_locale(user.language_code if user else "ru")
+        lang = user.language_code if user else "ru"
+        t = get_locale(lang)
+        quest = quest_service.get_quest_by_id(db, quest_id)
+        is_open = bool(user and quest and quest.user_id == user.id and quest.status == QuestStatus.ACTIVE.value)
+    if not is_open:
+        await query.message.reply_text(tx(lang, "QUEST_CLOSED"))
+        return ConversationHandler.END
 
     if action == "quest_done":
         await query.edit_message_text(t.ASK_PROOF, parse_mode="Markdown")
@@ -297,19 +304,24 @@ async def quest_result_callback(update: Update, context: ContextTypes.DEFAULT_TY
     with session_scope() as db:
         user = user_service.get_user_by_telegram_id(db, query.from_user.id)
         quest = quest_service.get_quest_by_id(db, quest_id)
-        guild = guild_service.get_guild_by_id(db, user.active_guild_id)
+        guild = guild_service.get_guild_by_id(db, quest.guild_id) if quest.guild_id else None
         t = get_locale(user.language_code)
 
         quest_service.fail_quest_deadline(db, quest, user, guild)
-        chat_id, guild_id_out, hero_name, quest_title = guild.telegram_chat_id, guild.id, user.hero_name, quest.title
+        chat_id = guild.telegram_chat_id if guild else None
+        guild_id_out, hero_name, quest_title = quest.guild_id, user.hero_name, quest.title
 
-    support_kb = InlineKeyboardMarkup([[InlineKeyboardButton(t.SUPPORT_BTN, callback_data=f"support_cheer:{quest_id}:0")]])
-    await context.bot.send_message(
-        chat_id=chat_id, text=t.GROUP_QUEST_FAILED.format(hero_name=hero_name, quest_title=quest_title),
-        parse_mode="Markdown", reply_markup=support_kb,
-    )
-    with session_scope() as db3:
-        await send_guild_gif(context.bot, chat_id, "fail", db3, guild_id_out)
+    if chat_id:
+        support_kb = InlineKeyboardMarkup([[InlineKeyboardButton(t.SUPPORT_BTN, callback_data=f"support_cheer:{quest_id}:0")]])
+        try:
+            await context.bot.send_message(
+                chat_id=chat_id, text=t.GROUP_QUEST_FAILED.format(hero_name=hero_name, quest_title=quest_title),
+                parse_mode="Markdown", reply_markup=support_kb,
+            )
+            with session_scope() as db3:
+                await send_guild_gif(context.bot, chat_id, "fail", db3, guild_id_out)
+        except Exception:
+            logger.warning("Не удалось сообщить о провале в гильдию %s", chat_id)
     await query.edit_message_text(t.QUEST_FAILED_PRIVATE, parse_mode="Markdown")
     return ConversationHandler.END
 
@@ -326,17 +338,21 @@ async def got_proof(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         lang_user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         t_early = get_locale(lang_user.language_code if lang_user else "ru")
 
-    if update.message.photo:
-        proof_type, proof_obj = ProofType.PHOTO.value, update.message.photo[-1]
-        proof_content, size_limit, kind_label = proof_obj.file_id, MAX_PROOF_PHOTO_BYTES, t_early.PROOF_KIND_PHOTO
-    elif update.message.video:
-        proof_type, proof_obj = ProofType.VIDEO.value, update.message.video
-        proof_content, size_limit, kind_label = proof_obj.file_id, MAX_PROOF_VIDEO_BYTES, t_early.PROOF_KIND_VIDEO
-    elif update.message.document:
-        proof_type, proof_obj = ProofType.DOCUMENT.value, update.message.document
-        proof_content, size_limit, kind_label = proof_obj.file_id, MAX_PROOF_DOCUMENT_BYTES, t_early.PROOF_KIND_DOCUMENT
+    msg_in = update.message
+    doc = msg_in.document
+    if msg_in.photo:
+        proof_type, proof_obj = ProofType.PHOTO.value, msg_in.photo[-1]
+        size_limit, kind_label = MAX_PROOF_PHOTO_BYTES, t_early.PROOF_KIND_PHOTO
+    elif msg_in.video:
+        proof_type, proof_obj = ProofType.VIDEO.value, msg_in.video
+        size_limit, kind_label = MAX_PROOF_VIDEO_BYTES, t_early.PROOF_KIND_VIDEO
+    elif doc and (doc.mime_type or "").startswith(("image/", "video/", "application/pdf")):
+        proof_type, proof_obj = ProofType.DOCUMENT.value, doc
+        size_limit, kind_label = MAX_PROOF_DOCUMENT_BYTES, t_early.PROOF_KIND_DOCUMENT
     else:
-        proof_type, proof_content, proof_obj, size_limit, kind_label = ProofType.TEXT.value, update.message.text, None, None, None
+        await msg_in.reply_text(tx(t_early.__name__.rsplit(".", 1)[-1], "NEED_MEDIA"))
+        return AWAIT_PROOF
+    proof_content = proof_obj.file_id
 
     if proof_obj is not None and getattr(proof_obj, "file_size", None) and size_limit and proof_obj.file_size > size_limit:
         await update.message.reply_text(
@@ -347,32 +363,47 @@ async def got_proof(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     with session_scope() as db:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
         quest = quest_service.get_quest_by_id(db, quest_id)
-        guild = guild_service.get_guild_by_id(db, user.active_guild_id)
-        t = get_locale(user.language_code)
+        lang = user.language_code
+        t = get_locale(lang)
+        if not quest or quest.user_id != user.id or quest.status != QuestStatus.ACTIVE.value:
+            await update.message.reply_text(tx(lang, "QUEST_CLOSED"))
+            return ConversationHandler.END
 
+        guild = guild_service.get_guild_by_id(db, quest.guild_id) if quest.guild_id else None
         quest_service.submit_for_review(db, quest, proof_type, proof_content)
-        votes_needed = quest_service.get_votes_needed(db, guild.id, quest.difficulty)
 
-        keyboard = build_vote_keyboard(quest.id, 0, 0, votes_needed)
-        pending_text = (
-            t.GROUP_QUEST_PENDING_REVIEW.format(hero_name=user_service.get_display_name(user), quest_title=quest.title)
-            + t.NEED_VOTES_LINE.format(votes_needed=votes_needed)
-        )
-        chat_id, hero_name_out = guild.telegram_chat_id, user.hero_name
+        # Соло или в гильдии некому набрать нужные голоса — проверяет админ.
+        to_admin = guild is None
+        if guild:
+            votes_needed = quest_service.get_votes_needed(db, guild.id, quest.difficulty)
+            to_admin = guild_service.get_member_count(db, guild.id) - 1 < votes_needed
+            guild_service.log_event(db, guild.id, "quest_pending", user_id=user.id, quest_id=quest.id)
 
-        msg = await context.bot.send_message(chat_id=chat_id, text=pending_text, parse_mode="Markdown", reply_markup=keyboard)
+        if not to_admin:
+            chat_id, hero_name_out = guild.telegram_chat_id, user.hero_name
+            pending_text = (
+                t.GROUP_QUEST_PENDING_REVIEW.format(hero_name=user_service.get_display_name(user), quest_title=quest.title)
+                + t.NEED_VOTES_LINE.format(votes_needed=votes_needed)
+            )
+            msg = await context.bot.send_message(
+                chat_id=chat_id, text=pending_text, parse_mode="Markdown",
+                reply_markup=build_vote_keyboard(quest.id, 0, 0, votes_needed),
+            )
+            caption = t.PROOF_FROM.format(hero_name=hero_name_out)
+            if proof_type == ProofType.PHOTO.value:
+                await context.bot.send_photo(chat_id=chat_id, photo=proof_content, caption=caption)
+            elif proof_type == ProofType.VIDEO.value:
+                await context.bot.send_video(chat_id=chat_id, video=proof_content, caption=caption)
+            else:
+                await context.bot.send_document(chat_id=chat_id, document=proof_content, caption=caption)
+            quest_service.set_vote_message_id(db, quest, msg.message_id)
 
-        if proof_type == ProofType.PHOTO.value:
-            await context.bot.send_photo(chat_id=chat_id, photo=proof_content, caption=t.PROOF_FROM.format(hero_name=hero_name_out))
-        elif proof_type == ProofType.VIDEO.value:
-            await context.bot.send_video(chat_id=chat_id, video=proof_content, caption=t.PROOF_FROM.format(hero_name=hero_name_out))
-        elif proof_type == ProofType.DOCUMENT.value:
-            await context.bot.send_document(chat_id=chat_id, document=proof_content, caption=t.PROOF_FROM.format(hero_name=hero_name_out))
-
-        quest_service.set_vote_message_id(db, quest, msg.message_id)
-        guild_service.log_event(db, guild.id, "quest_pending", user_id=user.id, quest_id=quest.id)
-
-    await update.message.reply_text(t.QUEST_SENT_FOR_REVIEW, parse_mode="Markdown")
+    if to_admin:
+        from app.bot.handlers.review import send_to_admins
+        await send_to_admins(context.bot, quest_id)
+        await update.message.reply_text(tx(lang, "SENT_TO_CREATOR"))
+    else:
+        await update.message.reply_text(t.QUEST_SENT_FOR_REVIEW, parse_mode="Markdown")
     return ConversationHandler.END
 
 
@@ -481,7 +512,8 @@ async def handle_vote(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
 
 async def _notify_quest_completed(context: ContextTypes.DEFAULT_TYPE, author_t, n: dict) -> None:
-    await context.bot.send_message(
+    if n["guild_chat"]:
+        await context.bot.send_message(
         chat_id=n["guild_chat"],
         text=author_t.GROUP_QUEST_COMPLETED.format(
             hero_name=n["author_name"], quest_title=n["quest_title"], points=n["rep_pts"], xp=n["xp_pts"],
@@ -492,7 +524,9 @@ async def _notify_quest_completed(context: ContextTypes.DEFAULT_TYPE, author_t, 
 
     # GIF — праздничная каждые 5 побед подряд
     with session_scope() as db:
-        if n["new_win_streak"] % 5 == 0:
+        if not n["guild_chat"]:
+            pass
+        elif n["new_win_streak"] % 5 == 0:
             celebration_gif = media_service.get_random_guild_gif(db, n["guild_id"], "celebration")
             if celebration_gif:
                 await context.bot.send_animation(
@@ -515,7 +549,7 @@ async def _notify_quest_completed(context: ContextTypes.DEFAULT_TYPE, author_t, 
 
     await _notify_new_rewards(context, author_t, n["author_tg_id"], n["new_titles"], n["new_cards"])
 
-    for title_info in n["new_titles"]:
+    for title_info in (n["new_titles"] if n["guild_chat"] else []):
         try:
             await context.bot.send_message(
                 chat_id=n["guild_chat"],
@@ -656,7 +690,7 @@ def build_quest_handler() -> ConversationHandler:
                 CallbackQueryHandler(cancel_quest_creation, pattern=r"^quest_cancel$"),
                 MessageHandler(filters.TEXT & ~filters.COMMAND, got_deadline_custom),
             ],
-            AWAIT_PROOF: [MessageHandler(filters.TEXT | filters.PHOTO | filters.VIDEO | filters.Document.ALL, got_proof)],
+            AWAIT_PROOF: [MessageHandler((filters.TEXT & ~filters.COMMAND) | filters.PHOTO | filters.VIDEO | filters.Document.ALL, got_proof)],
         },
         fallbacks=[CommandHandler("cancel", cancel_command)],
         per_message=False,
@@ -666,8 +700,9 @@ def build_quest_handler() -> ConversationHandler:
 def build_quest_result_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[CallbackQueryHandler(quest_result_callback, pattern=r"^quest_(done|fail):\d+$")],
+        allow_reentry=True,
         states={
-            AWAIT_PROOF: [MessageHandler(filters.TEXT | filters.PHOTO | filters.VIDEO | filters.Document.ALL, got_proof)],
+            AWAIT_PROOF: [MessageHandler((filters.TEXT & ~filters.COMMAND) | filters.PHOTO | filters.VIDEO | filters.Document.ALL, got_proof)],
         },
         fallbacks=[CommandHandler("cancel", cancel_command)],
         per_message=False,

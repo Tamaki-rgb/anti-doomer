@@ -20,6 +20,7 @@ from telegram.ext import (
 from app.bot.keyboards.common import main_menu_keyboard
 from app.bot.locales import en as default_t
 from app.bot.locales import get_locale
+from app.bot.texts import tx
 from app.db.session import session_scope
 from app.domain.enums import GuildRole
 from app.services import guild_service, rewards_service, user_service
@@ -150,34 +151,17 @@ async def got_goal(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
         )
         return ConversationHandler.END
 
-    if not guilds_data:
-        await update.message.reply_text(
-            t.REGISTRATION_DONE.format(hero_name=hero_name_out, main_goal=main_goal_out),
-            parse_mode="Markdown",
-        )
-        # Та же диплинк-кнопка, что и в show_join_guild_intro (guild.py) —
-        # раньше здесь был просто текст "попроси кого-нибудь добавить бота",
-        # без единой кнопки, то есть буквально нечего было нажать.
-        add_bot_keyboard = InlineKeyboardMarkup([
-            [InlineKeyboardButton(
-                t.JOIN_GUILD_ADD_BOT_BUTTON,
-                url=f"https://t.me/{context.bot.username}?startgroup=true",
-            )],
-        ])
-        await update.message.reply_text(
-            t.NO_GUILDS_AVAILABLE, parse_mode="Markdown", reply_markup=add_bot_keyboard,
-        )
-        return ConversationHandler.END
+    from app.bot.handlers.guild import mode_keyboard
 
-    keyboard = InlineKeyboardMarkup([
-        [InlineKeyboardButton(title, callback_data=f"join_guild:{gid}")]
-        for gid, title in guilds_data
-    ])
+    # Главное меню выдаём сразу — раньше игрок без гильдии оставался вообще без кнопок.
     await update.message.reply_text(
         t.REGISTRATION_DONE.format(hero_name=hero_name_out, main_goal=main_goal_out),
-        parse_mode="Markdown", reply_markup=keyboard,
+        parse_mode="Markdown", reply_markup=main_menu_keyboard(t),
     )
-    return CHOOSE_GUILD
+    await update.message.reply_text(
+        tx(lang, "CHOOSE_MODE"), reply_markup=mode_keyboard(lang, context.bot.username, guilds_data),
+    )
+    return CHOOSE_GUILD if guilds_data else ConversationHandler.END
 
 
 async def choose_guild(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:

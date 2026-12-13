@@ -125,10 +125,12 @@ def _format_uptime(seconds: int) -> str:
 
 async def _show_admin_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str | None = None) -> int:
     menu_text = text or (
-        "⚙ *Anti-Doomer Admin*\n\n📊 Health\n🩺 Diagnostics\n\n👑 Выдать титул\n🎴 Выдать карточку\n"
-        "💎 Выдать Premium\n\n🔧 Repair Chat\n📢 Broadcast\n\n◀ Закрыть"
+        "⚙ *Anti-Doomer Admin*"
     )
     keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton("👥 Игроки", callback_data="adm_p:list:0")],
+        [InlineKeyboardButton("📥 Проверка заданий", callback_data="admin:review")],
+        [InlineKeyboardButton("📈 Аналитика", callback_data="admin:analytics")],
         [InlineKeyboardButton("📊 Health", callback_data="admin:health")],
         [InlineKeyboardButton("🩺 Diagnostics", callback_data="admin:diagnostics")],
         [InlineKeyboardButton("👑 Выдать титул", callback_data="admin:grant_title")],
@@ -193,6 +195,50 @@ async def _show_catalog_buttons(update: Update, context: ContextTypes.DEFAULT_TY
     return AWAIT_TITLE_CHOICE if catalog_type == "title" else AWAIT_CARD_CHOICE
 
 
+async def _grant_guild_premium(context, message, guild_id: int, days: int = balance.GUILD_PREMIUM_DAYS) -> int:
+    with session_scope() as db:
+        guild = guild_service.get_guild_by_id(db, guild_id)
+        if not guild:
+            await message.reply_text("❌ Гильдия не найдена.")
+            return MAIN_MENU
+        guild_service.extend_premium(db, guild, days)
+        title, chat_id, until = guild.title, guild.telegram_chat_id, guild.premium_until
+    await message.reply_text(f"✅ Guild Premium для «{title}» до {until:%d.%m.%Y}.")
+    try:
+        await context.bot.send_message(chat_id, f"👑 Гильдия получила Guild Premium до {until:%d.%m.%Y}!")
+    except Exception:
+        await message.reply_text("⚠️ Premium выдан, но в чат написать не удалось — проверь, что бот в группе.")
+    return MAIN_MENU
+
+
+def _analytics_text() -> str:
+    with session_scope() as db:
+        a = stats_service.get_admin_analytics(db)
+        g = stats_service.get_growth_and_retention(db)
+
+    def pct(n):
+        return f"{round(n * 100 / a['total'])}%" if a["total"] else "—"
+
+    def ret(v):
+        return "—" if v is None else f"{v}%"
+
+    return (
+        "📈 Аналитика\n\n"
+        f"Новые 24ч/7д/30д: {g['new_users_24h']}/{g['new_users_7d']}/{g['new_users_30d']}\n"
+        f"Активные 24ч/7д/30д: {g['active_users_24h']}/{g['active_users_7d']}/{g['active_users_30d']}\n"
+        f"DAU/MAU: {a['stickiness']}%\n\n"
+        f"Воронка (всего {a['total']})\n"
+        f"• создали квест: {a['quest']} ({pct(a['quest'])})\n"
+        f"• выполнили квест: {a['completed']} ({pct(a['completed'])})\n"
+        f"• завели обязательство: {a['commit']} ({pct(a['commit'])})\n"
+        f"• ни разу не играли: {a['never']} ({pct(a['never'])})\n\n"
+        f"Удержание D1/D3/D7/D30: {ret(a['d1'])}/{ret(a['d3'])}/{ret(a['d7'])}/{ret(a['d30'])}\n"
+        f"Без гильдии: {a['solo']} · Живых гильдий 7д: {g['active_guilds_7d']}/{g['total_guilds']}\n"
+        f"Ждут проверки: {a['pending']}\n"
+        f"Языки: " + ", ".join(f"{k} {v}" for k, v in sorted(a["langs"].items(), key=lambda x: -x[1]))
+    )
+
+
 async def admin_panel(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
     if not is_admin(update.effective_user.id):
         return ConversationHandler.END
@@ -204,6 +250,20 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
     query = update.callback_query
     await query.answer()
     action = query.data or ""
+    if not is_admin(query.from_user.id):
+        return ConversationHandler.END
+
+    if action == "admin:review":
+        from app.bot.handlers.review import send_pending_queue
+        await send_pending_queue(context.bot, query.from_user.id)
+        return MAIN_MENU
+
+    if action == "admin:analytics":
+        await query.message.reply_text(_analytics_text())
+        return MAIN_MENU
+
+    if action.startswith("admin:gp:"):
+        return await _grant_guild_premium(context, query.message, int(action.split(":")[2]))
 
     if action == "admin:close":
         await query.edit_message_text("🔒 Панель закрыта.")
@@ -321,15 +381,14 @@ async def admin_menu_callback(update: Update, context: ContextTypes.DEFAULT_TYPE
         return AWAIT_TG_ID
 
     if action == "admin:premium:guild":
-        # БАГ-ФИКС: раньше этот сценарий вёл на тот же шаг "Введите Telegram
-        # ID пользователя", что и Personal Premium — админ присылал ID ЧАТА
-        # гильдии, бот искал его как пользователя и не находил ("Пользователь
-        # не найден"). Теперь отдельный шаг с явным текстом + поиском гильдии
-        # по chat_id, а не пользователя по telegram_user_id.
-        await query.message.reply_text(
-            "Введите ID чата гильдии (не ID пользователя!).\n\n"
-            "Узнать ID чата можно командой /register_guild или /guild_info внутри группы гильдии.",
-        )
+        with session_scope() as db:
+            buttons = [[InlineKeyboardButton(
+                f"{'👑 ' if guild_service.is_guild_premium_active(g) else ''}{g.title}", callback_data=f"admin:gp:{g.id}",
+            )] for g in guild_service.get_all_guilds(db)[:50]]
+        if not buttons:
+            await query.message.reply_text("Гильдий пока нет: добавь бота в группу.")
+            return MAIN_MENU
+        await query.message.reply_text("Выбери гильдию (или пришли ID чата):", reply_markup=InlineKeyboardMarkup(buttons))
         context.user_data["admin_action"] = "grant_premium:guild"
         return AWAIT_GUILD_CHAT_ID
 
@@ -484,43 +543,13 @@ async def revoke_premium(update: Update, context: ContextTypes.DEFAULT_TYPE) -> 
 
 
 @admin_only
-async def give_freeze_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Использование: /give_freeze ID [количество] (или ответом на сообщение). По умолчанию — 1 фриз."""
-    count = 1
-    if context.args and len(context.args) > 1 and context.args[1].isdigit():
-        count = int(context.args[1])
-
-    with session_scope() as db:
-        user = await _resolve_user(update, context, db)
-        if not user:
-            await update.message.reply_text(
-                "❌ Пользователь не найден.\nИспользуй: `/give_freeze ID [количество]` или ответь на сообщение.",
-                parse_mode="Markdown",
-            )
-            return
-        user_service.grant_streak_freeze(db, user, count)
-        hero_name, tg_id, total = user.hero_name, user.telegram_user_id, user.streak_freeze_available
-
-    await update.message.reply_text(
-        f"❄️ *{hero_name}* получил {count} стрик-фриз(а). Всего доступно: *{total}*.", parse_mode="Markdown",
-    )
-    try:
-        await context.bot.send_message(
-            chat_id=tg_id,
-            text=f"❄️ Тебе выдан стрик-фриз! Всего доступно: *{total}*.\n\nОн сработает автоматически, если стрик обязательства окажется на грани срыва.",
-            parse_mode="Markdown",
-        )
-    except Exception:
-        pass
-
-
-@admin_only
 async def grant_guild_premium_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    if not context.args:
-        await update.message.reply_text("Использование: `/grant_guild_premium CHAT_ID дней`", parse_mode="Markdown")
+    in_group = update.effective_chat.type != "private"
+    if not context.args and not in_group:
+        await update.message.reply_text("Использование: `/grant_guild_premium CHAT_ID дней` или напиши команду в группе гильдии", parse_mode="Markdown")
         return
     try:
-        chat_id = int(context.args[0])
+        chat_id = int(context.args[0]) if context.args else update.effective_chat.id
         days = int(context.args[1]) if len(context.args) > 1 else balance.GUILD_PREMIUM_DAYS
     except ValueError:
         await update.message.reply_text("❌ Неверный формат.")
@@ -534,7 +563,7 @@ async def grant_guild_premium_cmd(update: Update, context: ContextTypes.DEFAULT_
         guild_service.extend_premium(db, guild, days)
         title = guild.title
 
-    await update.message.reply_text(f"✅ Гильдии *{title}* выдан Premium на {days} дней!", parse_mode="Markdown")
+    await update.message.reply_text(f"✅ Гильдии «{title}» выдан Premium на {days} дней!")
 
 
 # ── Титулы ───────────────────────────────────────────────────
@@ -761,16 +790,6 @@ async def analytics_cmd(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
 
 
 async def _cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
-    """
-    НАЙДЕННЫЙ БАГ: раньше здесь стояла `lambda u, c: ConversationHandler.END`
-    — синхронная функция. python-telegram-bot ВСЕГДА делает `await
-    self.callback(update, context)` для любого хендлера, включая fallback —
-    а `await <int>` (то, что возвращает синхронный lambda) кидает
-    `TypeError: object int can't be used in 'await' expression`. Падало у
-    любого админа, кто набрал /cancel во время /add_card или /admin. Один и
-    тот же баг стоял ещё в commitments.py и guild_manage.py — исправлены
-    там же, тем же способом.
-    """
     if update.message:
         await update.message.reply_text("❌ Действие отменено.")
     return ConversationHandler.END
@@ -787,7 +806,11 @@ def build_add_card_handler() -> ConversationHandler:
 
 def build_admin_panel_handler() -> ConversationHandler:
     return ConversationHandler(
-        entry_points=[CommandHandler("admin", admin_panel)],
+        entry_points=[
+            CommandHandler("admin", admin_panel),
+            CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:"),  # кнопки переживают рестарт
+        ],
+        allow_reentry=True,
         states={
             MAIN_MENU: [
                 CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:"),

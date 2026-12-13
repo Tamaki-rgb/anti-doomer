@@ -228,10 +228,14 @@ async def show_leaderboard(update: Update, context: ContextTypes.DEFAULT_TYPE) -
     """Открывается по кнопке "Гильдия" — лидерборд + инлайн-кнопки История/Сменить гильдию."""
     with session_scope() as db:
         user = user_service.get_user_by_telegram_id(db, update.effective_user.id)
-        if not user or not user.active_guild_id:
+        if not user:
             msg = _target_message(update)
             if msg:
                 await msg.reply_text(get_locale("en").NOT_IN_GUILD, parse_mode="Markdown")
+            return
+        if not user.active_guild_id:
+            from app.bot.handlers.guild import show_join_guild_intro
+            await show_join_guild_intro(update, context)
             return
         t = get_locale(user.language_code)
         guild = guild_service.get_guild_by_id(db, user.active_guild_id)

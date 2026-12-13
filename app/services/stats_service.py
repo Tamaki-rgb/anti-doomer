@@ -114,3 +114,64 @@ def get_growth_and_retention(db: Session, now: datetime | None = None) -> dict:
         "active_guilds_7d": len(active_guild_ids), "total_guilds": total_guilds,
         "freezes_available_total": freezes_available_total, "users_freeze_used": users_freeze_used,
     }
+
+
+def _last_activity(db: Session) -> dict[int, datetime]:
+    """user_id -> последнее действие (квест, ответ по обязательству, чек-ин)."""
+    last: dict[int, datetime] = {}
+    queries = (
+        select(Quest.user_id, func.max(Quest.created_at)).group_by(Quest.user_id),
+        select(Commitment.user_id, func.max(CommitmentLog.answered_at))
+        .join(CommitmentLog, CommitmentLog.commitment_id == Commitment.id).group_by(Commitment.user_id),
+        select(DailyCheckin.user_id, func.max(DailyCheckin.created_at)).group_by(DailyCheckin.user_id),
+    )
+    for stmt in queries:
+        for user_id, moment in db.execute(stmt):
+            if moment and (user_id not in last or moment > last[user_id]):
+                last[user_id] = moment
+    return last
+
+
+def get_users_to_nudge(db: Session, now: datetime | None = None) -> list[User]:
+    """Молчит 2, 3, 5, 7 дней, дальше раз в неделю (до 60 дней). Не каждый день, чтобы не блокировали."""
+    now = now or datetime.now()
+    last = _last_activity(db)
+    result = []
+    for user in db.scalars(select(User)):
+        days = (now.date() - last.get(user.id, user.created_at).date()).days
+        if days in (2, 3, 5) or (7 <= days <= 60 and days % 7 == 0):
+            result.append(user)
+    return result
+
+
+def get_admin_analytics(db: Session, now: datetime | None = None) -> dict:
+    now = now or datetime.now()
+    users = list(db.scalars(select(User)))
+    total = len(users)
+    created_quest = set(db.scalars(select(Quest.user_id).distinct()))
+    completed = set(db.scalars(select(Quest.user_id).where(Quest.status == QuestStatus.COMPLETED.value)))
+    commit = set(db.scalars(select(Commitment.user_id).distinct()))
+    last = _last_activity(db)
+
+    def retention(days: int):
+        # остался = был активен спустя N+ дней после регистрации
+        cohort = [u for u in users if u.created_at <= now - timedelta(days=days)]
+        if not cohort:
+            return None
+        kept = sum(1 for u in cohort if u.id in last and last[u.id] - u.created_at >= timedelta(days=days))
+        return round(kept * 100 / len(cohort))
+
+    dau = len(_active_user_ids_since(db, now - timedelta(days=1)))
+    mau = len(_active_user_ids_since(db, now - timedelta(days=30)))
+    langs: dict[str, int] = {}
+    for u in users:
+        langs[u.language_code] = langs.get(u.language_code, 0) + 1
+    return {
+        "total": total, "quest": len(created_quest), "completed": len(completed), "commit": len(commit),
+        "never": sum(1 for u in users if u.id not in last),
+        "solo": sum(1 for u in users if not u.active_guild_id),
+        "d1": retention(1), "d3": retention(3), "d7": retention(7), "d30": retention(30),
+        "stickiness": round(dau * 100 / mau) if mau else 0,
+        "pending": db.scalar(select(func.count()).select_from(Quest).where(Quest.status == QuestStatus.PENDING_REVIEW.value)) or 0,
+        "langs": langs,
+    }

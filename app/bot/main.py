@@ -9,11 +9,13 @@ from telegram.ext import (
 from telegram.request import HTTPXRequest
 
 from app.bot.handlers.admin import (
-    add_card_cmd, add_title_cmd, admin_menu_callback, admin_panel, analytics_cmd,
+    add_card_cmd, add_title_cmd, analytics_cmd,
     bot_stats, build_add_card_handler, build_admin_panel_handler,
     grant_card_cmd, grant_guild_premium_cmd, grant_premium, grant_title_cmd,
     list_cards_cmd, list_titles_cmd, my_id, revoke_premium, rewards_status, whois,
 )
+from app.bot.handlers.admin_players import players_callback, players_command, players_input
+from app.bot.handlers.review import review_callback
 from app.bot.handlers.commitments import (
     build_commit_add_handler, commitment_answer_callback, commitment_back_callback,
     commitment_delete_confirm_callback, commitment_delete_execute_callback,
@@ -23,7 +25,8 @@ from app.bot.handlers.donate import (
     donate_callback, donate_menu, precheckout_handler, successful_payment_handler,
 )
 from app.bot.handlers.guild import (
-    join_guild_command, on_bot_added_to_group, register_guild_command, show_join_guild_intro,
+    join_guild_command, on_bot_added_to_group, on_chat_migrated, register_guild_command,
+    show_join_guild_intro, solo_mode_callback,
 )
 from app.bot.handlers.guild_manage import (
     build_upload_gif_handler, delete_gif, demote_user, guild_info,
@@ -164,6 +167,7 @@ def main() -> None:
     )
     app.add_error_handler(global_error_handler)
 
+    app.add_handler(MessageHandler(filters.ChatType.PRIVATE, players_input), group=-1)
     app.add_handler(build_registration_handler())
     app.add_handler(build_settings_handler())
     app.add_handler(build_quest_handler())
@@ -176,7 +180,9 @@ def main() -> None:
     app.add_handler(CallbackQueryHandler(handle_vote, pattern=r"^vote_(yes|no):\d+$"))
     app.add_handler(CallbackQueryHandler(show_join_guild_intro, pattern=r"^join_guild_intro$"))
     app.add_handler(CallbackQueryHandler(open_profile_callback, pattern=r"^open_profile$"))
-    app.add_handler(CallbackQueryHandler(admin_menu_callback, pattern=r"^admin:"))
+    app.add_handler(CallbackQueryHandler(players_callback, pattern=r"^adm_p:(list|search|card|msg|prem):\d+$"))
+    app.add_handler(CallbackQueryHandler(review_callback, pattern=r"^adm_q:(ok|no):\d+$"))
+    app.add_handler(CallbackQueryHandler(solo_mode_callback, pattern=r"^mode:solo$"))
     app.add_handler(CallbackQueryHandler(handle_support_cheer, pattern=r"^support_cheer:\d+:\d+$"))
     app.add_handler(CallbackQueryHandler(switch_guild_callback, pattern=r"^switch_guild:"))
     app.add_handler(CallbackQueryHandler(set_title_callback, pattern=r"^set_title:"))
@@ -213,6 +219,7 @@ def main() -> None:
     app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_HELP")), show_help))
     app.add_handler(MessageHandler(filters.Regex(menu_regex("MENU_LEADERBOARD")), show_leaderboard_menu))
     app.add_handler(MessageHandler(filters.StatusUpdate.NEW_CHAT_MEMBERS, on_bot_added_to_group))
+    app.add_handler(MessageHandler(filters.StatusUpdate.MIGRATE, on_chat_migrated))
     app.add_handler(MessageHandler(filters.SUCCESSFUL_PAYMENT, successful_payment_handler))
 
     for cmd, fn in [
@@ -228,7 +235,7 @@ def main() -> None:
         ("grant_title", grant_title_cmd), ("grant_card", grant_card_cmd),
         ("add_title", add_title_cmd), ("list_titles", list_titles_cmd), ("list_cards", list_cards_cmd),
         ("bot_stats", bot_stats), ("rewards_status", rewards_status), ("analytics", analytics_cmd),
-        ("commitments", commitments_menu), ("history", show_history), ("leaderboard", show_leaderboard),
+        ("players", players_command), ("commitments", commitments_menu), ("history", show_history), ("leaderboard", show_leaderboard),
     ]:
         app.add_handler(CommandHandler(cmd, fn))
 

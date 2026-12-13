@@ -12,6 +12,7 @@ from app.db.models.quest_member import QuestMember
 from app.db.models.quest_vote import QuestVote
 from app.db.models.reaction import Reaction
 from app.db.models.user import User
+from app.db.models.release_delivery import ReleaseDelivery
 
 __all__ = [
     "Achievement",

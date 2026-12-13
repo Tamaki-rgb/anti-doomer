@@ -22,11 +22,13 @@ from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_MISSED
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.bot.keyboards.commitments import build_checkin_keyboard
+from app.bot.announce import announce_release
 from app.bot.locales import get_locale
+from app.bot.texts import nudge
 from app.config import TIMEZONE, today_local
-from app.db.session import SessionLocal, session_scope
+from app.db.session import session_scope
 from app.domain import balance
-from app.services import commitment_service, guild_service, quest_service, user_service
+from app.services import commitment_service, guild_service, quest_service, stats_service, user_service
 
 logger = logging.getLogger(__name__)
 
@@ -44,14 +46,18 @@ def _advisory_lock_key(job_name: str) -> int:
 
 
 def _try_advisory_lock(db, job_name: str) -> bool:
-    """PostgreSQL advisory lock for a single worker; SQLite tests fall back to no-op."""
+    """Acquire a PostgreSQL advisory lock; SQLite tests use a no-op."""
     bind = getattr(db, "bind", None)
     if bind is None or bind.dialect.name != "postgresql":
         return True
 
-    key = _advisory_lock_key(job_name)
     try:
-        acquired = bool(db.execute(text("SELECT pg_try_advisory_lock(:key)"), {"key": key}).scalar())
+        acquired = bool(
+            db.execute(
+                text("SELECT pg_try_advisory_lock(:key)"),
+                {"key": _advisory_lock_key(job_name)},
+            ).scalar()
+        )
     except Exception:
         logger.exception("Не удалось взять advisory lock для %s", job_name)
         return False
@@ -62,13 +68,15 @@ def _try_advisory_lock(db, job_name: str) -> bool:
 
 
 def _release_advisory_lock(db, job_name: str) -> None:
-    """Release the same PG advisory lock if it was acquired."""
     bind = getattr(db, "bind", None)
     if bind is None or bind.dialect.name != "postgresql":
         return
 
     try:
-        db.execute(text("SELECT pg_advisory_unlock(:key)"), {"key": _advisory_lock_key(job_name)})
+        db.execute(
+            text("SELECT pg_advisory_unlock(:key)"),
+            {"key": _advisory_lock_key(job_name)},
+        )
     except Exception:
         logger.exception("Не удалось отпустить advisory lock для %s", job_name)
 
@@ -242,20 +250,16 @@ async def check_premium_expiry(app: Application) -> None:
 async def send_inactive_reminder(app: Application) -> None:
     with session_scope() as db:
         notifications = [
-            (u.telegram_user_id, u.hero_name)
-            for u in user_service.get_inactive_users(db)
+            (u.telegram_user_id, u.hero_name, u.main_goal, u.language_code)
+            for u in stats_service.get_users_to_nudge(db)
         ]
 
-    for chat_id, hero_name in notifications:
+    for chat_id, hero_name, goal, lang in notifications:
+        t = get_locale(lang)
+        keyboard = InlineKeyboardMarkup([[InlineKeyboardButton(t.CREATE_QUEST_BTN, callback_data="menu:new_quest")]])
         try:
-            await app.bot.send_message(
-                chat_id=chat_id,
-                text=(
-                    f"⚔️ *{hero_name}*, гильдия скучает по тебе!\n\n"
-                    "Ты не выполнял квесты уже несколько дней.\nТвой стрик ждёт восстановления. Возвращайся! 💪"
-                ),
-                parse_mode="Markdown",
-            )
+            # без parse_mode: имя и цель — пользовательский текст
+            await app.bot.send_message(chat_id=chat_id, text=nudge(lang, hero_name, goal), reply_markup=keyboard)
         except Exception as e:
             logger.warning("Inactive reminder error %s: %s", chat_id, e)
         await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
@@ -274,36 +278,28 @@ async def send_commitment_checkins(app: Application) -> None:
     """
     from app.domain.enums import CommitmentLogStatus
 
-    lock_db = SessionLocal()
-    try:
-        if not _try_advisory_lock(lock_db, "send_commitment_checkins"):
-            return
+    notifications = []
+    with session_scope() as db:
+        for commitment in commitment_service.get_all_active_commitments_for_checkin(db):
+            log = commitment_service.create_pending_log(db, commitment.id)
+            if log is None:
+                continue  # лог на сегодня уже существует — джоба уже отработала
+            user = user_service.get_user_by_id(db, commitment.user_id)
+            if not user:
+                continue
+            notifications.append((user.telegram_user_id, user.language_code, commitment.id, commitment.title))
 
-        notifications = []
-        with session_scope() as db:
-            for commitment in commitment_service.get_all_active_commitments_for_checkin(db):
-                log = commitment_service.create_pending_log(db, commitment.id)
-                if log is None:
-                    continue  # лог на сегодня уже существует — джоба уже отработала
-                user = user_service.get_user_by_id(db, commitment.user_id)
-                if not user:
-                    continue
-                notifications.append((user.telegram_user_id, user.language_code, commitment.id, commitment.title))
-
-        for telegram_user_id, lang, commitment_id, title in notifications:
-            t = get_locale(lang)
-            keyboard = build_checkin_keyboard(commitment_id, today_local(), t, with_snooze=True)
-            try:
-                await app.bot.send_message(
-                    chat_id=telegram_user_id, text=t.COMMIT_CHECKIN_QUESTION.format(title=title),
-                    parse_mode="Markdown", reply_markup=keyboard,
-                )
-            except Exception as e:
-                logger.warning("Commitment checkin error %s: %s", telegram_user_id, e)
-            await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
-    finally:
-        _release_advisory_lock(lock_db, "send_commitment_checkins")
-        lock_db.close()
+    for telegram_user_id, lang, commitment_id, title in notifications:
+        t = get_locale(lang)
+        keyboard = build_checkin_keyboard(commitment_id, today_local(), t, with_snooze=True)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id, text=t.COMMIT_CHECKIN_QUESTION.format(title=title),
+                parse_mode="Markdown", reply_markup=keyboard,
+            )
+        except Exception as e:
+            logger.warning("Commitment checkin error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
 
 async def commitment_midnight_sweep(app: Application) -> None:
@@ -319,59 +315,64 @@ async def commitment_midnight_sweep(app: Application) -> None:
     commitment_service.apply_streak_freezes) — если у пользователя есть
     доступный фриз, его стрик в эту ночь не сбрасывается, а уведомление
     отличается от обычного "стрик сгорел".
+
+    Вся функция обёрнута в PostgreSQL advisory lock (см. _MIDNIGHT_SWEEP_LOCK_KEY
+    выше) — если лок уже занят другим живым процессом, эта копия джобы
+    просто тихо выходит, не трогая данные и не отправляя сообщений. Лок
+    привязан к конкретному соединению с БД и автоматически освобождается
+    Postgres при обрыве соединения — зависший/убитый процесс не заблокирует
+    джобу навсегда даже без явного unlock.
     """
-    lock_db = SessionLocal()
-    try:
+    freeze_notifications = []
+    reset_notifications = []
+    with session_scope() as lock_db:
         if not _try_advisory_lock(lock_db, "commitment_midnight_sweep"):
             return
+        try:
+            with session_scope() as db:
+                frozen = commitment_service.apply_streak_freezes(db)
+                for commitment in frozen:
+                    user = user_service.get_user_by_id(db, commitment.user_id)
+                    if not user:
+                        continue
+                    freeze_notifications.append((user.telegram_user_id, user.language_code, commitment.title, commitment.current_streak))
 
-        freeze_notifications = []
-        reset_notifications = []
-        with session_scope() as db:
-            frozen = commitment_service.apply_streak_freezes(db)
-            for commitment in frozen:
-                user = user_service.get_user_by_id(db, commitment.user_id)
-                if not user:
-                    continue
-                freeze_notifications.append((user.telegram_user_id, user.language_code, commitment.title, commitment.current_streak))
+                affected = commitment_service.sweep_expired_pending(db)
+                for commitment in affected:
+                    user = user_service.get_user_by_id(db, commitment.user_id)
+                    if not user:
+                        continue
+                    reset_notifications.append((user.telegram_user_id, user.language_code, commitment.title))
+        finally:
+            _release_advisory_lock(lock_db, "commitment_midnight_sweep")
 
-            affected = commitment_service.sweep_expired_pending(db)
-            for commitment in affected:
-                user = user_service.get_user_by_id(db, commitment.user_id)
-                if not user:
-                    continue
-                reset_notifications.append((user.telegram_user_id, user.language_code, commitment.title))
+    for telegram_user_id, lang, title, streak in freeze_notifications:
+        t = get_locale(lang)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id,
+                text=t.COMMIT_STREAK_FREEZE_USED_MSG.format(title=title, streak=streak),
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            logger.warning("Streak freeze notify error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
-        for telegram_user_id, lang, title, streak in freeze_notifications:
-            t = get_locale(lang)
-            try:
-                await app.bot.send_message(
-                    chat_id=telegram_user_id,
-                    text=t.COMMIT_STREAK_FREEZE_USED_MSG.format(title=title, streak=streak),
-                    parse_mode="Markdown",
-                )
-            except Exception as e:
-                logger.warning("Streak freeze notify error %s: %s", telegram_user_id, e)
-            await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
+    for telegram_user_id, lang, title in reset_notifications:
+        t = get_locale(lang)
+        try:
+            await app.bot.send_message(
+                chat_id=telegram_user_id, text=t.COMMIT_MISSED_MIDNIGHT_MSG.format(title=title),
+                parse_mode="Markdown",
+            )
+        except Exception as e:
+            logger.warning("Midnight sweep notify error %s: %s", telegram_user_id, e)
+        await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
 
-        for telegram_user_id, lang, title in reset_notifications:
-            t = get_locale(lang)
-            try:
-                await app.bot.send_message(
-                    chat_id=telegram_user_id, text=t.COMMIT_MISSED_MIDNIGHT_MSG.format(title=title),
-                    parse_mode="Markdown",
-                )
-            except Exception as e:
-                logger.warning("Midnight sweep notify error %s: %s", telegram_user_id, e)
-            await asyncio.sleep(_BROADCAST_THROTTLE_SECONDS)
-
-        if freeze_notifications:
-            logger.info("Полуночный sweep: %d стриков защищено фризом.", len(freeze_notifications))
-        if reset_notifications:
-            logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(reset_notifications))
-    finally:
-        _release_advisory_lock(lock_db, "commitment_midnight_sweep")
-        lock_db.close()
+    if freeze_notifications:
+        logger.info("Полуночный sweep: %d стриков защищено фризом.", len(freeze_notifications))
+    if reset_notifications:
+        logger.info("Полуночный sweep обязательств: сброшено %d стриков (не отвечено вовремя).", len(reset_notifications))
 
 
 async def recover_snoozed_reminders(app: Application) -> None:
@@ -465,6 +466,7 @@ def start_scheduler(app: Application) -> AsyncIOScheduler:
         args=[app], id="commitment_checkins",
     )
     scheduler.add_job(commitment_midnight_sweep, "cron", hour=0, minute=0, args=[app], id="commitment_midnight_sweep")
+    scheduler.add_job(announce_release, args=[app], id="release_announce")  # разово при старте
     scheduler.start()
     logger.info("Планировщик запущен.")
     return scheduler

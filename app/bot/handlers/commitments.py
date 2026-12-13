@@ -336,6 +336,12 @@ def _schedule_snooze_reminder(context: ContextTypes.DEFAULT_TYPE, commitment_id:
     scheduler.add_job(_send_reminder, "date", run_date=run_at, args=[context.application], id=f"commit_snooze_{commitment_id}_{run_at.timestamp()}")
 
 
+async def _cancel_conversation(update: Update, context: ContextTypes.DEFAULT_TYPE) -> int:
+    if update.message:
+        await update.message.reply_text("❌ Действие отменено.")
+    return ConversationHandler.END
+
+
 def build_commit_add_handler() -> ConversationHandler:
     return ConversationHandler(
         entry_points=[
@@ -346,6 +352,6 @@ def build_commit_add_handler() -> ConversationHandler:
             ADD_TITLE: [MessageHandler(filters.TEXT & ~filters.COMMAND, commit_add_got_title)],
             ADD_DESC: [MessageHandler(filters.TEXT, commit_add_got_desc)],
         },
-        fallbacks=[CommandHandler("cancel", lambda u, c: ConversationHandler.END)],
+        fallbacks=[CommandHandler("cancel", _cancel_conversation)],
         per_message=False,
     )

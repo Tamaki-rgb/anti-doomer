@@ -201,10 +201,11 @@ def complete_quest_and_reward(db: Session, quest: Quest, author: User, guild: Gu
     context = rewards_service.build_context(author, hard_done)
     reward_result = rewards_service.check_quest_rewards(db, author, context)
     achievement_codes = rewards_service.check_achievements(db, author, context)
-    leaderboard_rewards = rewards_service.check_leaderboard_rewards(db, guild.id)
-    new_win_streak = guild_service.increment_win_streak(db, guild)
+    leaderboard_rewards = rewards_service.check_leaderboard_rewards(db, guild.id) if guild else []
+    new_win_streak = guild_service.increment_win_streak(db, guild) if guild else 0
 
-    guild_service.log_event(db, guild.id, "quest_completed", user_id=author.id, quest_id=quest.id)
+    if guild:
+        guild_service.log_event(db, guild.id, "quest_completed", user_id=author.id, quest_id=quest.id)
 
     # Рефералка: "подтверждение" реферала — это именно ПЕРВЫЙ выполненный им
     # квест (quests_done уже инкрементирован строкой add_reputation_and_xp
@@ -237,7 +238,8 @@ def reject_quest(db: Session, quest: Quest, author: User, guild: Guild) -> None:
     """Квест отклонён голосованием гильдии (не путать с fail_quest_deadline — истечение дедлайна)."""
     quest.status = QuestStatus.FAILED.value
     user_service.increment_failed(db, author)
-    guild_service.log_event(db, guild.id, "quest_rejected", user_id=author.id, quest_id=quest.id)
+    if guild:
+        guild_service.log_event(db, guild.id, "quest_rejected", user_id=author.id, quest_id=quest.id)
 
 
 def fail_quest_deadline(db: Session, quest: Quest, author: User, guild: Guild) -> None:
@@ -250,5 +252,6 @@ def fail_quest_deadline(db: Session, quest: Quest, author: User, guild: Guild) -
     """
     quest.status = QuestStatus.FAILED.value
     user_service.increment_failed(db, author)
-    guild_service.reset_win_streak(db, guild)
-    guild_service.log_event(db, guild.id, "quest_failed", user_id=author.id, quest_id=quest.id)
+    if guild:
+        guild_service.reset_win_streak(db, guild)
+        guild_service.log_event(db, guild.id, "quest_failed", user_id=author.id, quest_id=quest.id)
